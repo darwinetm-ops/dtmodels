@@ -547,8 +547,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
               📌 Valores en <span class="mon-lbl">COP</span>, valor absoluto. Ej: 55.611.034.632 → escribe 55611034632
             </div>
             <div style="font-size:10px;color:var(--text3);margin-bottom:8px;letter-spacing:.06em;text-transform:uppercase">ACTIVOS</div>
-            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo Corriente</label><input class="form-input" id="b-ac" type="number" placeholder="0" style="font-size:12px"></div>
-            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo No Corriente (PPE)</label><input class="form-input" id="b-anc" type="number" placeholder="0" style="font-size:12px"></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo Corriente</label><input class="form-input" id="b-ac" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">· de los cuales Caja y bancos</label><input class="form-input" id="b-caja" type="number" placeholder="0" style="font-size:12px"><div class="form-note">Para deuda neta y caja proyectada</div></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">· de los cuales Inventarios</label><input class="form-input" id="b-inv" type="number" placeholder="0" style="font-size:12px"><div class="form-note">Para la prueba ácida</div></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo No Corriente (PPE)</label><input class="form-input" id="b-anc" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
             <div class="form-group"><label class="form-label">Total Activos</label><input class="form-input" id="b-ta" type="number" placeholder="0" style="font-size:12px;color:var(--accent)" readonly></div>
           </div>
           <div>
@@ -849,7 +851,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
           <div class="result-kpi"><div class="result-label">Monto</div><div class="result-value c-accent" id="r-monto">—</div></div>
           <div class="result-kpi"><div class="result-label">DSCR Mín. (consolidado)</div><div class="result-value" id="r-dscr">—</div></div>
           <div class="result-kpi"><div class="result-label">EBITDA / Serv. Deuda Mín.</div><div class="result-value" id="r-cobebitda">—</div></div>
-          <div class="result-kpi"><div class="result-label">Deuda / EBITDA Máx.</div><div class="result-value" id="r-deudaebitda">—</div></div>
+          <div class="result-kpi"><div class="result-label">Deuda neta / EBITDA Máx.</div><div class="result-value" id="r-deudaebitda">—</div></div>
           <div class="result-kpi"><div class="result-label">EBITDA Pico</div><div class="result-value c-ok" id="r-ebitda">—</div></div>
           <div class="result-kpi"><div class="result-label">Capacidad Máx.</div><div class="result-value c-warn" id="r-capmax">—</div></div>
           <div class="result-kpi"><div class="result-label">Tasa / Plazo</div><div class="result-value c-blue" id="r-tasa">—</div></div>
@@ -876,6 +878,16 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
         <table class="data-table" id="res-table">
           <thead><tr id="res-table-head"></tr></thead>
           <tbody id="res-table-body"></tbody>
+        </table>
+      </div>
+
+      <!-- CONCILIACIÓN CONTRA MODELO EXTERNO -->
+      <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent);letter-spacing:.15em;text-transform:uppercase;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)">▎ Conciliación con tu modelo en Excel (opcional)</div>
+      <div class="form-note" style="margin-bottom:8px">Escribe las cifras de tu modelo de referencia (mismo año y misma moneda) y la página muestra la diferencia. Verde ≤ 2% · amarillo ≤ 10% · rojo &gt; 10%.</div>
+      <div style="overflow-x:auto;margin-bottom:20px">
+        <table class="data-table" id="conc-table">
+          <thead><tr><th style="text-align:left">Indicador</th><th>Tu Excel</th><th>DT Models</th><th>Diferencia</th></tr></thead>
+          <tbody id="conc-body"></tbody>
         </table>
       </div>
 
@@ -1455,6 +1467,8 @@ function syncMonedaLabels(){
 // SUP guarda los valores aunque la tabla se vuelva a dibujar o cambie el horizonte.
 const SUP_FILAS = [
   { k:'s-ing',        l:'Crecimiento Ingresos (%)',               def:[5,15,20,15,10], step:'0.1' },
+  { k:'p-ing',        l:'Ingresos del año (valor, opcional)',      def:[], step:'1', noCarry:true,
+    note:'Para años con meses reales (p. ej. ene–ago real + proyección). Reemplaza el crecimiento de ese año' },
   { k:'s-mb',         l:'Margen Bruto (%)',                        def:[40,42,45,45,45], step:'0.1' },
   { k:'s-opex',       l:'OPEX como % ingresos',                    def:[20,18,16,15,15], step:'0.1' },
   { k:'s-dkt',        l:'Variación capital de trabajo ΔKT (valor)', def:[0], step:'1', note:'Positivo = usa caja · Negativo = libera caja' },
@@ -1480,7 +1494,7 @@ function renderSupuestosTable(){
     const cells = Array.from({length:n},(_,i)=>{
       const id = `${f.k}-${i}`
       // Si el año no tiene valor, se muestra el del año anterior como sugerencia (el motor hace lo mismo)
-      let prev = ''; for(let k=i-1;k>=0;k--){ if(SUP[`${f.k}-${k}`]!==undefined && SUP[`${f.k}-${k}`]!==''){ prev = SUP[`${f.k}-${k}`]; break } }
+      let prev = ''; if(!f.noCarry) for(let k=i-1;k>=0;k--){ if(SUP[`${f.k}-${k}`]!==undefined && SUP[`${f.k}-${k}`]!==''){ prev = SUP[`${f.k}-${k}`]; break } }
       const v = SUP[id] ?? ''
       return `<td><input class="year-input" id="${id}" type="number" step="${f.step}" value="${v}" placeholder="${prev}"
         oninput="SUP[this.id]=this.value"></td>`
@@ -1820,6 +1834,48 @@ function fmtCOP(v){
   return Math.round(v).toLocaleString('es-CO')+' '+m
 }
 
+// ── CONCILIACIÓN CONTRA UN MODELO EXTERNO ──
+// Cada fila: id del campo de referencia, etiqueta y cómo se obtiene el valor de DT Models.
+const CONC_FILAS = [
+  { id:'ref-ing-0',   l: R=>`Ingresos ${R.years[0]}`,                  v: R=>R.ingresos[0],  f:'M' },
+  { id:'ref-ebitda-0',l: R=>`EBITDA ${R.years[0]}`,                    v: R=>R.ebitda[0],    f:'M' },
+  { id:'ref-ebitda-1',l: R=>`EBITDA ${R.years[1]||''}`,                v: R=>R.ebitda[1],    f:'M' },
+  { id:'ref-serv-1',  l: R=>`Servicio de deuda ${R.years[1]||''}`,     v: R=>R.servDeuda[1], f:'M' },
+  { id:'ref-cob',     l: ()=>'EBITDA / servicio de deuda mín.',        v: R=>minNN(R.cobEbitda), f:'x' },
+  { id:'ref-dscr',    l: ()=>'DSCR mín.',                              v: R=>R.dscrMin,      f:'x' },
+  { id:'ref-lev',     l: ()=>'Deuda neta / EBITDA máx.',               v: R=>maxNN((R.deudaEbitda||[]).filter((_,i)=>R.servDeuda[i]>0)), f:'x' },
+  { id:'ref-caja',    l: ()=>'Caja mínima proyectada',                 v: R=>Math.min(...R.efc.acum), f:'M' },
+]
+function minNN(a){ const v=(a||[]).filter(x=>x!==null&&isFinite(x)); return v.length?Math.min(...v):null }
+function maxNN(a){ const v=(a||[]).filter(x=>x!==null&&isFinite(x)); return v.length?Math.max(...v):null }
+function renderConciliacion(R){
+  const body = document.getElementById('conc-body')
+  if(!body) return
+  // Conserva lo que el analista ya escribió (los inputs se recrean)
+  const prev = {}; CONC_FILAS.forEach(c=>{ const el=document.getElementById(c.id); if(el) prev[c.id]=el.value })
+  const fmtV = (v,f) => v===null||v===undefined||!isFinite(v) ? '—' : f==='x' ? v.toFixed(2)+'x' : (v/1e6).toFixed(2)+'M'
+  body.innerHTML = CONC_FILAS.map(c=>{
+    const ours = c.v(R)
+    const val = prev[c.id] ?? (window._concRestore||{})[c.id] ?? ''
+    return `<tr><td style="text-align:left">${c.l(R)}</td>
+      <td><input class="year-input" id="${c.id}" type="number" step="any" value="${val}" placeholder="${c.f==='x'?'ej. 1.44':'valor absoluto'}"
+        oninput="actualizarConciliacion()" style="width:130px"></td>
+      <td data-ours="${ours??''}" data-f="${c.f}">${fmtV(ours,c.f)}</td><td id="${c.id}-dif">—</td></tr>`
+  }).join('')
+  actualizarConciliacion()
+}
+function actualizarConciliacion(){
+  CONC_FILAS.forEach(c=>{
+    const el = document.getElementById(c.id), dif = document.getElementById(c.id+'-dif')
+    if(!el || !dif) return
+    const ref = parseFloat(el.value), ours = parseFloat(el.parentElement.nextElementSibling.dataset.ours)
+    if(isNaN(ref) || isNaN(ours) || ref===0){ dif.textContent='—'; dif.style.color=''; return }
+    const d = ours/ref - 1, a = Math.abs(d)
+    dif.textContent = (d>=0?'+':'')+(d*100).toFixed(1)+'%'
+    dif.style.color = a<=0.02?'var(--ok)':a<=0.10?'var(--warn)':'var(--danger)'
+  })
+}
+
 // ── ESTADO DE FLUJO DE CAJA ──
 function renderEFC(R){
   const head = document.getElementById('efc-head')
@@ -1853,7 +1909,8 @@ function renderEFC(R){
     { l: '  (−) Servicio deuda',     vals: R.servDeuda.map(v => -v), sect: false },
     { l: '',                          blank: true },
     { l: '━ FLUJO NETO DEL PERÍODO', vals: R.efc.neto,  bold: true, line: true },
-    { l: '━ CAJA ACUMULADA',         vals: R.efc.acum,  bold: true, line: true },
+    { l: '  Caja al inicio del año',  vals: R.efc.acum.map((_,i)=> i===0 ? (R.efc.cajaIni||0) : R.efc.acum[i-1]), sect: false },
+    { l: '━ CAJA AL CIERRE',         vals: R.efc.acum,  bold: true, line: true },
   ]
 
   body.innerHTML = rows.map(r => {
@@ -2191,6 +2248,7 @@ function renderResults(){
   renderEFC(R)
   renderTablaM(R)
   renderBreakeven(R)
+  renderConciliacion(R)
 
   // Chart
   const ctx = document.getElementById('res-chart')
@@ -2233,7 +2291,8 @@ function renderResults(){
     {l:'EBITDA/Serv. Deuda (x)', vals:R.cobEbitda||R.dscr.map(()=>null), f:'x'},
     {l:'LLCR (x)',             vals:R.llcr,      f:'x'},
     {l:'ICR (x)',              vals:R.icr,       f:'x'},
-    {l:'Deuda Fin./EBITDA (x)', vals:R.deudaEbitda||R.dscr.map(()=>null), f:'x'},
+    {l:'Deuda Fin. neta/EBITDA (x)', vals:R.deudaEbitda||R.dscr.map(()=>null), f:'x'},
+    {l:'Deuda Fin. bruta máx./EBITDA (x)', vals:R.deudaBrutaEbitda||R.dscr.map(()=>null), f:'x'},
     {l:'Holgura Ingresos (%)', vals:R.breakeven, f:'bp'},
     {l:'Deuda/Patrimonio',     vals:R.dPat,      f:'x'},
   ]
@@ -2300,7 +2359,7 @@ function collectInputs(){
     })
   }
   // Step 3 — Balance
-  ;['b-ac','b-anc','b-pc','b-pnc'].forEach(id=>{ inp[id]=gv(id) })
+  ;['b-ac','b-anc','b-pc','b-pnc','b-caja','b-inv'].forEach(id=>{ inp[id]=gv(id) })
   // Step 4 — Credit
   ;['c-monto','c-tasa','c-plazo','c-gracia','c-fecha','c-tipo',
     'c-garantia','c-val-garantia','c-avalista'].forEach(id=>{ inp[id]=gv(id) })
@@ -2312,6 +2371,7 @@ function collectInputs(){
     let prev = ''
     for(let i=0;i<horizonteActual();i++){
       const v = SUP[`${f.k}-${i}`]
+      if(f.noCarry){ if(v!==undefined && v!=='') inp[`${f.k}-${i}`] = v; continue }
       if(v!==undefined && v!=='') prev = v
       if(prev!=='') inp[`${f.k}-${i}`] = prev
     }
@@ -2324,6 +2384,8 @@ function collectInputs(){
   inp['_deuda'] = getDeudaData()
   // Additional tranches of the requested financing
   inp['_tramos'] = getTramosData()
+  // Reference values typed in the reconciliation table
+  CONC_FILAS.forEach(c=>{ const el=document.getElementById(c.id); if(el && el.value!=='') inp[c.id]=el.value })
   return inp
 }
 
@@ -2332,10 +2394,10 @@ function restoreInputs(inp){
   if(!inp) return
   // Supuestos por año: van al almacén SUP (la tabla se dibuja según el horizonte).
   // Se borran los valores por defecto para que no se mezclen con los del modelo guardado.
-  if(Object.keys(inp).some(id=>/^s-(ing|mb|opex|dkt|capex-mant)-\d+$/.test(id)))
+  if(Object.keys(inp).some(id=>/^(s-(ing|mb|opex|dkt|capex-mant)|p-ing)-\d+$/.test(id)))
     Object.keys(SUP).forEach(k=>delete SUP[k])
   Object.keys(inp).forEach(id=>{
-    if(/^s-(ing|mb|opex|dkt|capex-mant)-\d+$/.test(id) && inp[id]!==undefined && inp[id]!=='') SUP[id] = String(inp[id])
+    if(/^(s-(ing|mb|opex|dkt|capex-mant)|p-ing)-\d+$/.test(id) && inp[id]!==undefined && inp[id]!=='') SUP[id] = String(inp[id])
   })
   Object.keys(inp).forEach(id=>{
     const el=document.getElementById(id)
@@ -2354,6 +2416,8 @@ function restoreInputs(inp){
   // Restore existing debt table
   if(inp['_deuda']) loadDeudaData(inp['_deuda'])
   if(inp['_tramos']) loadTramosData(inp['_tramos'])
+  // Valores de conciliación: se pintan cuando se dibujen los resultados
+  window._concRestore = {}; CONC_FILAS.forEach(c=>{ if(inp[c.id]!==undefined) window._concRestore[c.id]=inp[c.id] })
   syncMonedaLabels()
   renderSupuestosTable()
 }

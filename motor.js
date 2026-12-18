@@ -367,10 +367,12 @@ function calcEngine(get){
   const efc_fin = servDeuda.map((sd, i) => desembolsos[i] - sd)
   // Flujo Neto y Caja Acumulada
   const efc_neto = uan.map((_, i) => efc_op[i] + efc_inv[i] + efc_fin[i])
-  let caja = 0
+  // Caja acumulada = caja y bancos del último cierre real (b-caja) + flujos netos proyectados
+  const cajaIni = numOr(get, 'b-caja', 0)
+  let caja = cajaIni
   const efc_acum = efc_neto.map(v => { caja += v; return caja })
   const efc = { op: efc_op, inv: efc_inv, fin: efc_fin, neto: efc_neto, acum: efc_acum,
-                dkt: dktA, capexMant: capexMantA, capex: capexAnio, desembolsos }
+                dkt: dktA, capexMant: capexMantA, capex: capexAnio, desembolsos, cajaIni }
 
   // Ratios (el año 1 compara la caja de los meses con deuda contra el servicio de esos meses)
   const dscr = cfads.map((c,i)=>servDeuda[i]>0?+(c*fAnio[i]/servDeuda[i]).toFixed(3):null)
@@ -380,7 +382,11 @@ function calcEngine(get){
   const cobEbitda = ebitda.map((e,i)=>servDeuda[i]>0?+(e*fAnio[i]/servDeuda[i]).toFixed(3):null)
   // Deuda financiera máxima del año (tras desembolsos) / EBITDA del año. Usar el saldo al cierre
   // subestima el apalancamiento de créditos que se pagan dentro del año.
-  const deudaEbitda = saldoPico.map((d,i)=>ebitda[i]>0 && d>0?+(d/ebitda[i]).toFixed(3):(d>0?null:0))
+  const deudaBrutaEbitda = saldoPico.map((d,i)=>ebitda[i]>0 && d>0?+(d/ebitda[i]).toFixed(3):(d>0?null:0))
+  // Deuda financiera NETA al cierre (deuda − caja proyectada) / EBITDA: indicador de apalancamiento
+  // estándar de bancos y fondos. Si la caja proyectada es negativa, el faltante suma a la deuda.
+  const deudaNeta   = saldoDeuda.map((d,i)=> d - efc_acum[i])
+  const deudaEbitda = deudaNeta.map((d,i)=> ebitda[i]>0 ? +(Math.max(d,0)/ebitda[i]).toFixed(3) : (d>0?null:0))
 
   // Balance
   let pat = parseFloat(get('b-pat'))||0
@@ -515,7 +521,7 @@ function calcEngine(get){
   const scoreDetail = [
     { criterio:'DSCR consolidado mínimo', valor:x(dscrMin), umbral:`≥ ${U.dscr.toFixed(2)}x (sector)`, max:30,
       pts: dscrMin>=U.dscr+0.25?30 : dscrMin>=U.dscr?22 : dscrMin>=1.0?10 : 0 },
-    { criterio:'Deuda financiera / EBITDA máx.', valor:x(levMax), umbral:`≤ ${U.lev.toFixed(1)}x (sector)`, max:20,
+    { criterio:'Deuda financiera neta / EBITDA máx.', valor:x(levMax), umbral:`≤ ${U.lev.toFixed(1)}x (sector)`, max:20,
       pts: levMax===null?20 : levMax<=U.lev*0.67?20 : levMax<=U.lev?14 : levMax<=U.lev+1.5?6 : 0 },
     { criterio:'DSCR en estrés moderado', valor:x(strMin), umbral:'≥ 1.10x', max:15,
       pts: strMin===null?15 : strMin>=1.10?15 : strMin>=1.0?8 : 0 },
@@ -535,8 +541,10 @@ function calcEngine(get){
   if(dscrMin < 1.0) knockouts.push('DSCR consolidado menor a 1.0x: la caja operativa no cubre la deuda')
   if(patHist < 0)   knockouts.push('Patrimonio histórico negativo')
   const topeCondicionado = dscrMin < U.dscr || (levMax!==null && levMax > U.lev + 1.5)
-  let verdict = score>=75?'✅ APROBABLE':score>=55?'⚠️ CONDICIONADO':'❌ NO VIABLE'
-  if(knockouts.length){ verdict='❌ NO VIABLE'; score=Math.min(score,54) }
+  // Bandas: 75–100 aprobable · 55–74 condicionado · 35–54 alto riesgo · 0–34 no viable
+  const banda = sc => sc>=75?'✅ APROBABLE':sc>=55?'⚠️ CONDICIONADO':sc>=35?'🔴 ALTO RIESGO':'❌ NO VIABLE'
+  let verdict = banda(score)
+  if(knockouts.length){ score=Math.min(score,34); verdict='❌ NO VIABLE' }
   let topado = false
   if(!knockouts.length && topeCondicionado && score>=75){ verdict='⚠️ CONDICIONADO'; score=74; topado = true }
 
@@ -563,6 +571,15 @@ function calcEngine(get){
   if(saldoRenov > 0 && saldoTot > 0)
     alertas.push(`${pc(saldoRenov/saldoTot)} de la deuda es revolvente o sin servicio: el modelo supone que se renueva (solo paga intereses) — condicionar a la renovación de esas líneas`)
   if(rc===null) alertas.push('Sin activo/pasivo corriente: la liquidez no se pudo evaluar')
+  // Prueba ácida (si se informó el inventario)
+  const bInv = parseFloat(get('b-inv'))||0
+  if(bInv > 0 && bPC > 0 && (bAC - bInv)/bPC < 0.7)
+    alertas.push(`Prueba ácida de ${((bAC-bInv)/bPC).toFixed(2)}x (< 0.70x): la liquidez depende de vender el inventario`)
+  // Caja proyectada negativa = necesidad de financiamiento no cubierta
+  const iNeg = efc_acum.findIndex(v => v < 0)
+  if(iNeg >= 0) alertas.push(`La caja proyectada es negativa desde ${anioIni+iNeg} (mínimo ${(Math.min(...efc_acum)/1e6).toFixed(2)}M): falta financiamiento o hay que ajustar capital de trabajo / Capex`)
+  if(get('b-caja')===undefined || String(get('b-caja')).trim()==='')
+    alertas.push('Sin caja inicial (paso 3): la deuda neta y la caja proyectada no incluyen el efectivo actual')
 
   // Años de proyección: desde el año del primer desembolso (o el año actual)
   const years = Array.from({length:n},(_,i)=>String(anioIni+i))
@@ -577,7 +594,7 @@ function calcEngine(get){
     deudaExistente: saldoVigente, saldoPico, desembolsos, factorAnio: fAnio,
     capexAnio, dktAnual: dktA, capexMantAnual: capexMantA, ppeExistente: CX.ppeExistente,
     tramos, montoTramos,
-    dscr, icr, mEbitda, dPat, cobEbitda, deudaEbitda,
+    dscr, icr, mEbitda, dPat, cobEbitda, deudaEbitda, deudaBrutaEbitda, deudaNeta, cajaIni,
     activos, pasivos, patrimonio, uan,
     llcr, breakeven,
     score, verdict, dscrMin,
