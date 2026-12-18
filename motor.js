@@ -218,7 +218,10 @@ function calcEngine(get){
   const plazo    = parseInt(get('c-plazo'))||60
   const gracia   = parseInt(get('c-gracia'))||0
   const tipoCred = TIPOS_AMORT[get('c-tipo')] ? get('c-tipo') : 'abono'
-  const isr      = numOr(get, 'c-isr', 33)/100
+  const isr      = numOr(get, 'c-isr', 35)/100
+  // Umbrales del sector (DSCR mínimo, apalancamiento, margen típico)
+  const sector = get('f-sector') || 'Otro'
+  const U = SECTOR_UMBRALES[sector] || SECTOR_UMBRALES['Otro']
   // Línea de tiempo: el año 1 proyectado es el año del primer desembolso; el mes del desembolso
   // fija desde cuándo corre el servicio de la deuda (y el saldo "actual" de la deuda vigente).
   const fechaStr = String(get('c-fecha')||'')
@@ -345,11 +348,20 @@ function calcEngine(get){
 
   const ebit = ebitda.map((e,i)=>e-depreciacion[i])
   const uai  = ebit.map((e,i)=>e+otrosIng[i]-intereses[i])
-  const uan  = uai.map(u=>u>0?u*(1-isr):u)
+  // Impuesto con compensación de pérdidas fiscales: las pérdidas de un año reducen la base
+  // gravable de los años siguientes (dentro del horizonte del modelo).
+  const impuesto = []
+  { let perd = 0
+    uai.forEach(u => {
+      if(u <= 0){ perd += -u; impuesto.push(0); return }
+      const comp = Math.min(perd, u); perd -= comp
+      impuesto.push((u - comp) * isr)
+    }) }
+  const uan  = uai.map((u,i)=>u-impuesto[i])
   // CFADS = EBITDA − ISR pagado − Capex mantenimiento − ΔKT (definición bancaria completa).
   // El Capex de expansión de la tabla de activos NO descuenta del CFADS (se financia aparte);
   // sí sale en el flujo de inversión.
-  const isr_pago_wiz = uai.map(u => u > 0 ? u * isr : 0)
+  const isr_pago_wiz = impuesto
   const capexMantA = Array.from({length:n}, (_,i)=> porAnio('s-capex-mant', i, 0))
   const dktA       = Array.from({length:n}, (_,i)=> porAnio('s-dkt', i, 0))
   const capexMant  = capexMantA[0], dkt = dktA[0]          // compatibilidad (valor del año 1)
@@ -389,15 +401,20 @@ function calcEngine(get){
   const deudaNeta   = saldoDeuda.map((d,i)=> d - efc_acum[i])
   const deudaEbitda = deudaNeta.map((d,i)=> ebitda[i]>0 ? +(Math.max(d,0)/ebitda[i]).toFixed(3) : (d>0?null:0))
 
-  // Balance
+  // Balance simplificado: patrimonio = patrimonio inicial + utilidades (sin dividendos);
+  // pasivos = deuda financiera + pasivos no financieros del último cierre (constantes);
+  // activos = pasivos + patrimonio. El patrimonio NO se trunca en cero.
   let pat = parseFloat(get('b-pat'))||0
+  const pasHist = (parseFloat(get('b-pc'))||0) + (parseFloat(get('b-pnc'))||0)
+  const pasivoOper = Math.max(pasHist - saldoVigente, 0)
   const activos=[], pasivos=[], patrimonio=[]
   for(let i=0;i<n;i++){
     const sd = saldoDeuda[i]; pat+=uan[i]
-    pasivos.push(sd); patrimonio.push(Math.max(pat,0))
-    activos.push(Math.max(pat,0)+sd)
+    pasivos.push(sd + pasivoOper); patrimonio.push(pat)
+    activos.push(pat + sd + pasivoOper)
   }
-  const dPat = pasivos.map((p,i)=>patrimonio[i]>0?+(p/patrimonio[i]).toFixed(3):null)
+  // Deuda financiera / Patrimonio (null si el patrimonio es cero o negativo)
+  const dPat = saldoDeuda.map((d,i)=>patrimonio[i]>0?+(d/patrimonio[i]).toFixed(3):null)
 
   // Vida de la deuda: años con servicio de deuda consolidado (todo el plazo, no solo 6 años)
   const lastDebtYear = servDeuda.reduce((last,v,i)=>v>0?i:last, -1)
@@ -406,25 +423,30 @@ function calcEngine(get){
   const dscrVals = dscr.filter(v=>v!==null)
   const dscrMin  = dscrVals.length ? Math.min(...dscrVals) : 0
 
-  // ── MONTO MÁXIMO ──
-  // El servicio del crédito nuevo es lineal en el monto (misma tasa, plazo, gracia y abono constante):
-  // servicio_i(M) = M × sdU_i, intereses_i(M) = M × intU_i. Un monto mayor también paga más
-  // intereses, que reducen el impuesto (escudo fiscal) y suben el CFADS. El monto máximo es el
-  // mayor M que mantiene el DSCR consolidado ≥ 1.30x en TODOS los años del crédito:
-  //   CFADS_i + t·intU_i·(M − monto) ≥ 1.3 × (servicio existente_i + M × sdU_i)
+  // ── MONTO MÁXIMO (capacidad de endeudamiento del financiamiento nuevo, todos los tramos) ──
+  // El servicio del financiamiento nuevo es lineal en el monto si se escalan todos los tramos en la
+  // misma proporción: servicio_i(M) = M × sdU_i, intereses_i(M) = M × intU_i. Un monto mayor paga
+  // más intereses, que reducen el impuesto (escudo fiscal) y suben el CFADS. El monto máximo es el
+  // mayor M que mantiene el DSCR consolidado ≥ DSCR mínimo del sector en TODOS los años:
+  //   f·(CFADS_i + t·intU_i·(M − monto)) ≥ k × (servicio deuda vigente_i + M × sdU_i)
   const cfadsVida = cfads.filter((_,i)=>servDeuda[i]>0)
   const cfadsMin = cfadsVida.length ? Math.min(...cfadsVida) : 0
   let montoMax = 0
-  if(monto > 0){
+  const montoNuevo = monto + montoTramos
+  const kDscr = U.dscr
+  if(montoNuevo > 0){
     let mMax = Infinity
-    servDeudaNuevo.forEach((sdN,i)=>{
-      if(sdN <= 0) return
-      const sdU  = sdN / monto, intU = interesesNuevo[i] / monto
-      const tEff = uai[i] > 0 ? isr : 0
-      const num  = cfads[i]*fAnio[i] - 1.3*servDeudaExist[i] - tEff*intU*monto*fAnio[i]
-      const den  = 1.3*sdU - tEff*intU*fAnio[i]
+    for(let i=0;i<n;i++){
+      const sdN  = servDeudaNuevo[i] + AT.intereses[i] + AT.capital[i]
+      if(sdN <= 0) continue
+      const intN = interesesNuevo[i] + AT.intereses[i]
+      const sdV  = AV.intereses[i] + AV.capital[i] + gfVig[i]
+      const sdU  = sdN / montoNuevo, intU = intN / montoNuevo
+      const tEff = impuesto[i] > 0 ? isr : 0
+      const num  = cfads[i]*fAnio[i] - kDscr*sdV - tEff*intU*montoNuevo*fAnio[i]
+      const den  = kDscr*sdU - tEff*intU*fAnio[i]
       mMax = Math.min(mMax, num <= 0 || den <= 0 ? 0 : num/den)
-    })
+    }
     montoMax = isFinite(mMax) ? mMax : 0
   }
 
@@ -498,8 +520,6 @@ function calcEngine(get){
   const stressMod = stressDscr(-0.10,0.05,0.02,0.10)
 
   // ══ SCORE CREDITICIO (100 pts) — criterios de bancos y fondos de deuda ══
-  const sector = get('f-sector') || 'Otro'
-  const U = SECTOR_UMBRALES[sector] || SECTOR_UMBRALES['Otro']
   const enVida  = (arr) => arr.filter((v,i)=>v!==null && servDeuda[i]>0)
   const minOf   = (arr) => arr.length ? Math.min(...arr) : null
   const maxOf   = (arr) => arr.length ? Math.max(...arr) : null
@@ -513,7 +533,7 @@ function calcEngine(get){
   const tipoGar  = get('c-garantia') || ''
   const valGar   = parseFloat(get('c-val-garantia'))||0
   const sinGarantiaReal = /sin garant|aval/i.test(tipoGar)   // los avales no son garantía real
-  const cobGar   = monto > 0 && !sinGarantiaReal ? valGar / monto : 0
+  const cobGar   = montoNuevo > 0 && !sinGarantiaReal ? valGar / montoNuevo : 0
   const mEbVida  = enVida(mEbitda)
   const mEbProm  = mEbVida.length ? mEbVida.reduce((a,b)=>a+b,0)/mEbVida.length : (mEbitda[0]||0)
   const x = v => v===null ? '—' : v.toFixed(2)+'x'
@@ -576,6 +596,8 @@ function calcEngine(get){
   const bInv = parseFloat(get('b-inv'))||0
   if(bInv > 0 && bPC > 0 && (bAC - bInv)/bPC < 0.7)
     alertas.push(`Prueba ácida de ${((bAC-bInv)/bPC).toFixed(2)}x (< 0.70x): la liquidez depende de vender el inventario`)
+  const iPatNeg = patrimonio.findIndex(v => v <= 0)
+  if(iPatNeg >= 0 && patHist > 0) alertas.push(`Patrimonio proyectado negativo o nulo desde ${anioIni+iPatNeg}: pérdidas acumuladas superan el patrimonio`)
   // Caja proyectada negativa = necesidad de financiamiento no cubierta
   const iNeg = efc_acum.findIndex(v => v < 0)
   if(iNeg >= 0) alertas.push(`La caja proyectada es negativa desde ${anioIni+iNeg} (mínimo ${(Math.min(...efc_acum)/1e6).toFixed(2)}M): falta financiamiento o hay que ajustar capital de trabajo / Capex`)
@@ -601,8 +623,9 @@ function calcEngine(get){
     score, verdict, dscrMin,
     efc,
     montoMax, cfadsMin,
-    deficit: montoMax - monto,
-    params: {monto, tasa_na, tasa: tasa_na, plazo, gracia, isr, tipo: tipoCred, montoTotal: monto + montoTramos,
+    deficit: montoMax - montoNuevo, dscrCapacidad: kDscr, impuesto,
+    // params.monto = total del financiamiento nuevo (todos los tramos); montoPrincipal = tramo principal
+    params: {monto: montoNuevo, montoPrincipal: monto, tasa_na, tasa: tasa_na, plazo, gracia, isr, tipo: tipoCred, montoTotal: montoNuevo,
              pctCostoUSD, mesDesembolso: mesIni, moneda: get('f-moneda')||'COP'},
     moneda: get('f-moneda')||'COP',
     // ── Alias con los nombres que usa el visor (modelo_financiero.html) ──
