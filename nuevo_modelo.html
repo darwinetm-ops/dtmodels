@@ -211,6 +211,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
   .stress-col { background: #f8f9fa !important; }
   @page { margin: 1.5cm; size: A4 landscape; }
 }
+.form-label .mon-lbl{color:inherit}
 </style>
   <!-- Firebase -->
   <script type="module">
@@ -413,11 +414,18 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
           </div>
           <div class="form-group">
             <label class="form-label">Moneda del Modelo</label>
-            <select class="form-select" id="f-moneda">
+            <select class="form-select" id="f-moneda" onchange="syncMonedaLabels(); renderDeudaTable(); renderTramosTable(); renderCapexTable()">
               <option value="USD">USD — Dólares</option>
               <option value="COP">COP — Pesos Colombianos</option>
               <option value="GTQ">GTQ — Quetzales</option>
               <option value="MXN">MXN — Pesos Mexicanos</option>
+              <option value="PEN">PEN — Soles</option>
+              <option value="CLP">CLP — Pesos Chilenos</option>
+              <option value="DOP">DOP — Pesos Dominicanos</option>
+              <option value="HNL">HNL — Lempiras</option>
+              <option value="CRC">CRC — Colones</option>
+              <option value="BRL">BRL — Reales</option>
+              <option value="EUR">EUR — Euros</option>
             </select>
           </div>
         </div>
@@ -496,7 +504,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
 
       <!-- P&L -->
       <div class="form-section">
-        <div class="form-section-title">Estado de Resultados (P&L) — Valores en COP, valor absoluto</div>
+        <div class="form-section-title">Estado de Resultados (P&L) — Valores en <span class="mon-lbl">COP</span>, valor absoluto</div>
         <div style="overflow-x:auto">
           <table class="year-table">
             <thead>
@@ -510,7 +518,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             <tbody>
               <tr style="background:rgba(59,130,246,.06)">
                 <td colspan="4" style="font-size:11px;color:#60A5FA;padding:5px 8px">
-                  📌 Ingresa valores en pesos colombianos (COP), valor absoluto. Ej: $121.299.616.146 → escribe 121299616146
+                  📌 Ingresa valores en <span class="mon-lbl">COP</span> (moneda del modelo), valor absoluto. Ej: 121.299.616.146 → escribe 121299616146
                 </td>
               </tr>
               <tr><td>Ingresos Netos</td><td><input class="year-input" id="pl-ing-1" type="number" placeholder="0" oninput="calcPL()"></td><td><input class="year-input" id="pl-ing-2" type="number" placeholder="0" oninput="calcPL()"></td><td><input class="year-input" id="pl-ing-3" type="number" placeholder="0" oninput="calcPL()"></td></tr>
@@ -532,15 +540,17 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
 
       <!-- BALANCE -->
       <div class="form-section">
-        <div class="form-section-title">Balance General — Valores en COP, valor absoluto (último año real)</div>
+        <div class="form-section-title">Balance General — Valores en <span class="mon-lbl">COP</span>, valor absoluto (último año real)</div>
         <div class="form-grid-2">
           <div>
             <div style="font-size:11px;color:#60A5FA;margin-bottom:10px;padding:6px 8px;background:rgba(59,130,246,.06);border-radius:4px">
-              📌 Valores en pesos (COP), valor absoluto. Ej: 55.611.034.632 → escribe 55611034632
+              📌 Valores en <span class="mon-lbl">COP</span>, valor absoluto. Ej: 55.611.034.632 → escribe 55611034632
             </div>
             <div style="font-size:10px;color:var(--text3);margin-bottom:8px;letter-spacing:.06em;text-transform:uppercase">ACTIVOS</div>
-            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo Corriente</label><input class="form-input" id="b-ac" type="number" placeholder="0" style="font-size:12px"></div>
-            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo No Corriente (PPE)</label><input class="form-input" id="b-anc" type="number" placeholder="0" style="font-size:12px"></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo Corriente</label><input class="form-input" id="b-ac" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">· de los cuales Caja y bancos</label><input class="form-input" id="b-caja" type="number" placeholder="0" style="font-size:12px"><div class="form-note">Para deuda neta y caja proyectada</div></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">· de los cuales Inventarios</label><input class="form-input" id="b-inv" type="number" placeholder="0" style="font-size:12px"><div class="form-note">Para la prueba ácida</div></div>
+            <div class="form-group" style="margin-bottom:8px"><label class="form-label">Activo No Corriente (PPE)</label><input class="form-input" id="b-anc" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
             <div class="form-group"><label class="form-label">Total Activos</label><input class="form-input" id="b-ta" type="number" placeholder="0" style="font-size:12px;color:var(--accent)" readonly></div>
           </div>
           <div>
@@ -573,9 +583,9 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             <label class="form-label">Monto Solicitado <span>*</span></label>
             <div class="form-input-wrap">
               <input class="form-input" id="c-monto" type="number" placeholder="18466600000" oninput="updatePreview()">
-              <span class="form-input-unit" id="c-moneda-unit">COP</span>
+              <span class="form-input-unit mon-lbl" id="c-moneda-unit">COP</span>
             </div>
-            <div class="form-note" style="color:var(--accent)">⚠️ Ingresa el valor en pesos — valor absoluto. Ej: 18.466.600.000 → escribe 18466600000</div>
+            <div class="form-note" style="color:var(--accent)">⚠️ Ingresa el valor en <span class="mon-lbl">COP</span> (moneda del modelo), valor absoluto. Ej: 18.466.600.000 → escribe 18466600000</div>
           </div>
           <div class="form-group">
             <label class="form-label">Tasa Anual N.A. (%) <span>*</span></label>
@@ -594,10 +604,54 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
           </div>
           <div class="form-group">
             <label class="form-label">Fecha primer desembolso</label>
-            <input class="form-input" id="c-fecha" type="month" value="2026-06">
+            <input class="form-input" id="c-fecha" type="month" value="2026-06" onchange="onFechaHorizonteChange()">
+            <div class="form-note">Define el primer año proyectado y el mes desde el que corre el servicio de toda la deuda</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tipo de amortización</label>
+            <select class="form-select" id="c-tipo">
+              <option value="abono">Abono constante a capital</option>
+              <option value="cuota">Cuota fija (francés)</option>
+              <option value="bullet">Bullet — capital al vencimiento</option>
+              <option value="revolvente">Revolvente / renovable — solo intereses</option>
+            </select>
+            <div class="form-note">Revolvente: la línea se renueva y solo paga intereses durante el horizonte</div>
           </div>
 
         </div>
+      </div>
+
+      <!-- ═══ TRAMOS ADICIONALES DEL CRÉDITO SOLICITADO ═══ -->
+      <div class="form-section">
+        <div class="form-section-title" style="display:flex;align-items:center;justify-content:space-between">
+          <span>Tramos adicionales del financiamiento</span>
+          <button class="btn btn-ghost" style="font-size:12px;padding:4px 12px" onclick="addTramoRow()">+ Agregar tramo</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;font-size:13px" id="tramos-table">
+            <thead>
+              <tr style="color:var(--text2);border-bottom:1px solid var(--border)">
+                <th style="text-align:left;padding:8px 6px;font-weight:500">Tramo</th>
+                <th style="text-align:right;padding:8px 6px;font-weight:500">Monto (<span class="mon-lbl">COP</span>)</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Tasa N.A. (%)</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Plazo (meses)</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Gracia (meses)</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Amortización</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Desembolso</th>
+                <th style="padding:4px"></th>
+              </tr>
+            </thead>
+            <tbody id="tramos-body"></tbody>
+            <tfoot>
+              <tr style="border-top:1px solid var(--border);font-weight:600;color:var(--text1)">
+                <td style="padding:8px 6px">TOTAL SOLICITADO</td>
+                <td style="text-align:right;padding:8px 6px" id="tramos-total">—</td>
+                <td colspan="6"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="form-note" style="margin-top:8px">Úsalo cuando el financiamiento tiene varias líneas (p. ej. una a plazo para Capex y otra revolvente para capital de trabajo). El monto de arriba es el tramo principal; el total solicitado suma todos los tramos.</div>
       </div>
 
       <!-- ═══ DEUDA FINANCIERA EXISTENTE ═══ -->
@@ -611,7 +665,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             <thead>
               <tr style="color:var(--text2);border-bottom:1px solid var(--border)">
                 <th style="text-align:left;padding:8px 6px;font-weight:500">Entidad</th>
-                <th style="text-align:right;padding:8px 6px;font-weight:500">Saldo actual (COP)</th>
+                <th style="text-align:right;padding:8px 6px;font-weight:500">Saldo actual (<span class="mon-lbl">COP</span>)</th>
                 <th style="text-align:center;padding:8px 6px;font-weight:500">Tasa N.A. (%)</th>
                 <th style="text-align:center;padding:8px 6px;font-weight:500">Plazo restante (meses)</th>
                 <th style="text-align:center;padding:8px 6px;font-weight:500">Amortización</th>
@@ -633,7 +687,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             </tfoot>
           </table>
         </div>
-        <div class="form-note" style="margin-top:8px">Créditos vigentes del cliente (bancos, leasing, otras entidades). Su servicio se suma al del crédito solicitado para calcular el DSCR y la cobertura EBITDA consolidados. Si no tiene deuda, deja la tabla vacía.</div>
+        <div class="form-note" style="margin-top:8px">Créditos vigentes del cliente (bancos, leasing, socios). Su servicio se suma al del crédito solicitado para calcular el DSCR y la cobertura EBITDA consolidados; el saldo corre desde el mes del primer desembolso. <strong>Revolvente/renovable</strong>: líneas de corto plazo y cupos que se renuevan (solo intereses). <strong>Sin servicio</strong>: deuda subordinada (p. ej. préstamos de socios) que cuenta como deuda pero no se paga en el horizonte. Si no tiene deuda, deja la tabla vacía.</div>
       </div>
 
       <div class="form-section">
@@ -677,42 +731,15 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
       </div>
 
       <div class="form-section">
-        <div class="form-section-title">Tasas de Crecimiento Proyectadas</div>
+        <div class="form-section-title">Supuestos Proyectados por Año</div>
         <div id="hist-ref" style="display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;font-size:12px;color:var(--text2)">
           <span id="hist-ref-txt"></span>
           <button class="btn btn-ghost" style="font-size:12px;padding:4px 12px" onclick="aplicarMargenesHistoricos()">Usar márgenes históricos</button>
         </div>
         <div style="overflow-x:auto">
-          <table class="year-table">
-            <thead>
-              <tr>
-                <th>Supuesto</th>
-                <th>2026</th><th>2027</th><th>2028</th><th>2029</th><th>2030</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td>Crecimiento Ingresos (%)</td>
-                <td><input class="year-input" id="s-ing-0" type="number" value="5" placeholder="5"></td>
-                <td><input class="year-input" id="s-ing-1" type="number" value="15" placeholder="15"></td>
-                <td><input class="year-input" id="s-ing-2" type="number" value="20" placeholder="20"></td>
-                <td><input class="year-input" id="s-ing-3" type="number" value="15" placeholder="15"></td>
-                <td><input class="year-input" id="s-ing-4" type="number" value="10" placeholder="10"></td>
-              </tr>
-              <tr><td>Margen Bruto (%)</td>
-                <td><input class="year-input" id="s-mb-0" type="number" value="40" placeholder="40"></td>
-                <td><input class="year-input" id="s-mb-1" type="number" value="42" placeholder="42"></td>
-                <td><input class="year-input" id="s-mb-2" type="number" value="45" placeholder="45"></td>
-                <td><input class="year-input" id="s-mb-3" type="number" value="45" placeholder="45"></td>
-                <td><input class="year-input" id="s-mb-4" type="number" value="45" placeholder="45"></td>
-              </tr>
-              <tr><td>OPEX como % ingresos</td>
-                <td><input class="year-input" id="s-opex-0" type="number" value="20" placeholder="20"></td>
-                <td><input class="year-input" id="s-opex-1" type="number" value="18" placeholder="18"></td>
-                <td><input class="year-input" id="s-opex-2" type="number" value="16" placeholder="16"></td>
-                <td><input class="year-input" id="s-opex-3" type="number" value="15" placeholder="15"></td>
-                <td><input class="year-input" id="s-opex-4" type="number" value="15" placeholder="15"></td>
-              </tr>
-            </tbody>
+          <table class="year-table" id="sup-table">
+            <thead><tr id="sup-head"></tr></thead>
+            <tbody id="sup-body"></tbody>
           </table>
         </div>
       </div>
@@ -722,7 +749,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
         <div class="form-grid-3">
           <div class="form-group">
             <label class="form-label">Horizonte del modelo (años)</label>
-            <select class="form-select" id="s-horizonte">
+            <select class="form-select" id="s-horizonte" onchange="onFechaHorizonteChange()">
               <option value="5">5 años</option>
               <option value="7">7 años</option>
               <option value="10" selected>10 años</option>
@@ -736,14 +763,12 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Capex de Mantenimiento Anual</label>
-            <input class="form-input" id="s-capex-mant" type="number" value="0" placeholder="0">
-            <div class="form-note">Inversión anual para mantener operaciones (descuenta del CFADS)</div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Variación Capital de Trabajo Anual (ΔKT)</label>
-            <input class="form-input" id="s-dkt" type="number" value="0" placeholder="0">
-            <div class="form-note">Positivo = más KT necesario (usa caja). Negativo = libera caja</div>
+            <label class="form-label">% del costo de ventas en moneda extranjera</label>
+            <div class="form-input-wrap">
+              <input class="form-input" id="s-pct-usd" type="number" value="30" min="0" max="100" step="5">
+              <span class="form-input-unit">%</span>
+            </div>
+            <div class="form-note">Se usa en el estrés cambiario (devaluación de la moneda local frente al dólar)</div>
           </div>
           <div class="form-group">
             <label class="form-label">Inflación anual estimada (%)</label>
@@ -753,7 +778,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Tipo de cambio (si aplica)</label>
+            <label class="form-label">Tipo de cambio <span class="mon-lbl">COP</span> por USD (si aplica)</label>
             <input class="form-input" id="s-tc" type="number" value="1" step="0.01" placeholder="1">
           </div>
         </div>
@@ -770,10 +795,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             <thead>
               <tr style="color:var(--text2);border-bottom:1px solid var(--border)">
                 <th style="text-align:left;padding:8px 6px;font-weight:500">Activo</th>
-                <th style="text-align:right;padding:8px 6px;font-weight:500">Valor (COP)</th>
+                <th style="text-align:right;padding:8px 6px;font-weight:500">Valor (<span class="mon-lbl">COP</span>)</th>
+                <th style="text-align:center;padding:8px 6px;font-weight:500">Año de compra</th>
                 <th style="text-align:center;padding:8px 6px;font-weight:500">Método</th>
                 <th style="text-align:center;padding:8px 6px;font-weight:500">Vida útil (años)</th>
-                <th style="text-align:right;padding:8px 6px;font-weight:500">Dep. anual</th>
+                <th style="text-align:right;padding:8px 6px;font-weight:500">Dep. 1er año</th>
                 <th style="padding:4px"></th>
               </tr>
             </thead>
@@ -784,20 +810,23 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
               <tr style="border-top:1px solid var(--border);font-weight:600;color:var(--text1)">
                 <td style="padding:8px 6px">TOTAL</td>
                 <td style="text-align:right;padding:8px 6px" id="capex-total-valor">—</td>
-                <td colspan="2"></td>
+                <td colspan="3"></td>
                 <td style="text-align:right;padding:8px 6px" id="capex-total-dep">—</td>
                 <td></td>
               </tr>
             </tfoot>
           </table>
         </div>
-        <div class="form-note" style="margin-top:8px">La depreciación total se alimenta automáticamente al P&L. El valor total de activos se usa como PPE en el Balance.</div>
+        <div class="form-note" style="margin-top:8px"><strong>Existente</strong>: activo que ya está en el balance (usa su valor neto y su vida útil restante): deprecia desde el primer año y no sale caja. <strong>Año de compra</strong>: inversión nueva: sale caja en el flujo de inversión ese año y deprecia desde ese año. La depreciación por año alimenta el P&L proyectado; el Capex de expansión no descuenta del CFADS.</div>
       </div>
 
       <!-- Hidden inputs for calcModel compatibility -->
       <input type="hidden" id="s-ppe-vida" value="10">
       <input type="hidden" id="s-ppe" value="0">
       <input type="hidden" id="s-ppe-dep-total" value="0">
+      <!-- Valores únicos de modelos guardados antes de los supuestos por año (compatibilidad) -->
+      <input type="hidden" id="s-capex-mant" value="0">
+      <input type="hidden" id="s-dkt" value="0">
       <div class="wizard-nav">
         <button class="btn btn-ghost" onclick="goStep(4)">← Anterior</button>
         <button class="btn btn-primary" onclick="calcAndGoResults()">⟳ Calcular Modelo →</button>
@@ -822,7 +851,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
           <div class="result-kpi"><div class="result-label">Monto</div><div class="result-value c-accent" id="r-monto">—</div></div>
           <div class="result-kpi"><div class="result-label">DSCR Mín. (consolidado)</div><div class="result-value" id="r-dscr">—</div></div>
           <div class="result-kpi"><div class="result-label">EBITDA / Serv. Deuda Mín.</div><div class="result-value" id="r-cobebitda">—</div></div>
-          <div class="result-kpi"><div class="result-label">Deuda / EBITDA Máx.</div><div class="result-value" id="r-deudaebitda">—</div></div>
+          <div class="result-kpi"><div class="result-label">Deuda neta / EBITDA Máx.</div><div class="result-value" id="r-deudaebitda">—</div></div>
           <div class="result-kpi"><div class="result-label">EBITDA Pico</div><div class="result-value c-ok" id="r-ebitda">—</div></div>
           <div class="result-kpi"><div class="result-label">Capacidad Máx.</div><div class="result-value c-warn" id="r-capmax">—</div></div>
           <div class="result-kpi"><div class="result-label">Tasa / Plazo</div><div class="result-value c-blue" id="r-tasa">—</div></div>
@@ -852,11 +881,21 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
         </table>
       </div>
 
+      <!-- CONCILIACIÓN CONTRA MODELO EXTERNO -->
+      <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent);letter-spacing:.15em;text-transform:uppercase;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)">▎ Conciliación con tu modelo en Excel (opcional)</div>
+      <div class="form-note" style="margin-bottom:8px">Escribe las cifras de tu modelo de referencia (mismo año y misma moneda) y la página muestra la diferencia. Verde ≤ 2% · amarillo ≤ 10% · rojo &gt; 10%.</div>
+      <div style="overflow-x:auto;margin-bottom:20px">
+        <table class="data-table" id="conc-table">
+          <thead><tr><th style="text-align:left">Indicador</th><th>Tu Excel</th><th>DT Models</th><th>Diferencia</th></tr></thead>
+          <tbody id="conc-body"></tbody>
+        </table>
+      </div>
+
       <!-- STRESS TEST -->
       <!-- ESTADO DE FLUJO DE CAJA -->
       <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent);letter-spacing:.15em;text-transform:uppercase;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)">▎ Estado de Flujo de Caja Proyectado</div>
       <div style="overflow-x:auto;margin-bottom:20px">
-        <table class="metrics-table" id="efc-table" style="min-width:500px">
+        <table class="data-table" id="efc-table" style="min-width:500px">
           <thead><tr id="efc-head"></tr></thead>
           <tbody id="efc-body"></tbody>
         </table>
@@ -868,7 +907,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
       <!-- TABLA MENSUAL DE DEUDA -->
       <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent);letter-spacing:.15em;text-transform:uppercase;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)">▎ Tabla de Amortización Mensual</div>
       <div style="overflow-x:auto;max-height:300px;overflow-y:auto;margin-bottom:16px">
-        <table class="metrics-table" id="tabla-mensual" style="min-width:600px">
+        <table class="data-table" id="tabla-mensual" style="min-width:600px">
           <thead><tr id="tm-head"></tr></thead>
           <tbody id="tm-body"></tbody>
         </table>
@@ -1071,8 +1110,9 @@ function goStep(n) {
   document.querySelectorAll('.step-item').forEach(i => i.classList.remove('active'))
   document.getElementById(`step-${n}`).classList.add('active')
   document.getElementById(`step-nav-${n}`).classList.add('active')
-  if(n === 4) renderDeudaTable()
-  if(n === 5){ renderCapexTable(); renderHistRef() }
+  syncMonedaLabels()
+  if(n === 4){ renderDeudaTable(); renderTramosTable() }
+  if(n === 5){ renderSupuestosTable(); renderCapexTable(); renderHistRef() }
   // Mark previous as done
   for(let i=1;i<n;i++){
     document.getElementById(`step-nav-${i}`).classList.add('done')
@@ -1096,7 +1136,7 @@ function calcAndGoResults(){
 // ── PREVIEW ──
 function updatePreview(){
   const empresa = document.getElementById('f-empresa').value
-  const monto   = parseFloat(document.getElementById('c-monto')?.value)||0
+  const monto   = montoTotalSolicitado()
   document.getElementById('prev-client').textContent = empresa ? empresa.split(' ')[0] : '—'
   document.getElementById('prev-monto').textContent  = monto ? `$${(monto/1e6).toFixed(1)}M` : '—'
   if(calcResults){
@@ -1264,7 +1304,7 @@ function handleExcelUpload(input){
           const cell = String(raw[r]?.[1]||'')
           if(/COP|PESOS/i.test(cell)){
             document.getElementById('f-moneda').value='COP'
-            document.getElementById('c-moneda-unit').textContent='COP'
+            syncMonedaLabels()
             break
           }
         }
@@ -1409,10 +1449,64 @@ function renderHistRef(){
 function aplicarMargenesHistoricos(){
   const h = getHistorico(wizardGet)
   if(!h) return
-  for(let i=0;i<5;i++){
-    document.getElementById(`s-mb-${i}`).value   = (h.mb*100).toFixed(1)
-    document.getElementById(`s-opex-${i}`).value = (h.opex*100).toFixed(1)
+  for(let i=0;i<horizonteActual();i++){
+    SUP[`s-mb-${i}`]   = (h.mb*100).toFixed(1)
+    SUP[`s-opex-${i}`] = (h.opex*100).toFixed(1)
   }
+  renderSupuestosTable()
+}
+
+// ── MONEDA DEL MODELO: todas las etiquetas y formatos siguen a f-moneda ──
+function monedaActual(){ return document.getElementById('f-moneda')?.value || 'COP' }
+function syncMonedaLabels(){
+  const m = monedaActual()
+  document.querySelectorAll('.mon-lbl').forEach(el => { el.textContent = m })
+}
+
+// ── SUPUESTOS POR AÑO (tabla dinámica: 5, 7 o 10 columnas según el horizonte) ──
+// SUP guarda los valores aunque la tabla se vuelva a dibujar o cambie el horizonte.
+const SUP_FILAS = [
+  { k:'s-ing',        l:'Crecimiento Ingresos (%)',               def:[5,15,20,15,10], step:'0.1' },
+  { k:'p-ing',        l:'Ingresos del año (valor, opcional)',      def:[], step:'1', noCarry:true,
+    note:'Para años con meses reales (p. ej. ene–ago real + proyección). Reemplaza el crecimiento de ese año' },
+  { k:'s-mb',         l:'Margen Bruto (%)',                        def:[40,42,45,45,45], step:'0.1' },
+  { k:'s-opex',       l:'OPEX como % ingresos',                    def:[20,18,16,15,15], step:'0.1' },
+  { k:'s-dkt',        l:'Variación capital de trabajo ΔKT (valor)', def:[0], step:'1', note:'Positivo = usa caja · Negativo = libera caja' },
+  { k:'s-capex-mant', l:'Capex de mantenimiento (valor)',          def:[0], step:'1', note:'Descuenta del CFADS' },
+]
+const SUP = {}
+SUP_FILAS.forEach(f => f.def.forEach((v,i)=>{ SUP[`${f.k}-${i}`] = String(v) }))
+function horizonteActual(){ return parseInt(document.getElementById('s-horizonte')?.value)||5 }
+function anioInicial(){ return parseInt(String(document.getElementById('c-fecha')?.value||'').slice(0,4)) || new Date().getFullYear() }
+function renderSupuestosTable(){
+  const head = document.getElementById('sup-head'), body = document.getElementById('sup-body')
+  if(!head || !body) return
+  const n = horizonteActual(), a0 = anioInicial()
+  // Modelos guardados con un único ΔKT / Capex de mantenimiento: se reparten a todos los años
+  ;['s-dkt','s-capex-mant'].forEach(k=>{
+    const esc = parseFloat(document.getElementById(k)?.value)||0
+    const vacio = Array.from({length:n},(_,i)=>SUP[`${k}-${i}`]).every(v=>v===undefined||v===''||v==='0')
+    if(esc && vacio){ for(let i=0;i<n;i++) SUP[`${k}-${i}`] = String(esc) }
+    const el = document.getElementById(k); if(el) el.value = 0
+  })
+  head.innerHTML = '<th>Supuesto</th>' + Array.from({length:n},(_,i)=>`<th>${a0+i}</th>`).join('')
+  body.innerHTML = SUP_FILAS.map(f => {
+    const cells = Array.from({length:n},(_,i)=>{
+      const id = `${f.k}-${i}`
+      // Si el año no tiene valor, se muestra el del año anterior como sugerencia (el motor hace lo mismo)
+      let prev = ''; if(!f.noCarry) for(let k=i-1;k>=0;k--){ if(SUP[`${f.k}-${k}`]!==undefined && SUP[`${f.k}-${k}`]!==''){ prev = SUP[`${f.k}-${k}`]; break } }
+      const v = SUP[id] ?? ''
+      return `<td><input class="year-input" id="${id}" type="number" step="${f.step}" value="${v}" placeholder="${prev}"
+        oninput="SUP[this.id]=this.value"></td>`
+    }).join('')
+    return `<tr><td>${f.l}${f.note?`<div style="font-size:10px;color:var(--text3)">${f.note}</div>`:''}</td>${cells}</tr>`
+  }).join('')
+}
+// Estado inicial de las tablas dinámicas (el script está al final del <body>)
+document.addEventListener('DOMContentLoaded', () => { syncMonedaLabels(); renderSupuestosTable(); renderTramosTable() })
+function onFechaHorizonteChange(){
+  renderSupuestosTable()
+  renderCapexTable()
 }
 
 // SECTOR_UMBRALES vive en motor.js
@@ -1421,6 +1515,8 @@ function aplicarMargenesHistoricos(){
 // La lógica financiera vive en motor.js (compartido con el visor). Aquí solo se leen los campos del asistente.
 function wizardGet(id){
   if(id === '_deuda') return getDeudaData()
+  if(id === '_tramos') return getTramosData()
+  if(id === '_capex') return getCapexData()
   const el = document.getElementById(id)
   return el ? el.value : undefined
 }
@@ -1441,9 +1537,9 @@ const CAPEX_TIPOS = [
   { label:'Otro',                 vida:10 },
 ]
 
-function addCapexRow(nombre='', valor=0, metodo='lineal', vida=10){
+function addCapexRow(nombre='', valor=0, metodo='lineal', vida=10, anio){
   const id = Date.now() + Math.random()
-  CAPEX_ROWS.push({ id, nombre, valor, metodo, vida })
+  CAPEX_ROWS.push({ id, nombre, valor, metodo, vida, anio: anio || String(anioInicial()) })
   renderCapexTable()
 }
 
@@ -1469,7 +1565,7 @@ function renderCapexTable(){
   if(!tbody) return
 
   if(CAPEX_ROWS.length === 0){
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text3);font-size:13px">
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text3);font-size:13px">
       Sin activos — haz clic en "+ Agregar activo" para comenzar
     </td></tr>`
     document.getElementById('capex-total-valor').textContent = '—'
@@ -1482,11 +1578,18 @@ function renderCapexTable(){
     `<option value="${t.vida}">${t.label}</option>`
   ).join('')
 
+  const a0 = anioInicial(), nH = horizonteActual()
+  const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')
   tbody.innerHTML = CAPEX_ROWS.map(r => {
     const dep = getDepAnual(r.valor, r.metodo, r.vida)
+    // Modelos guardados antes: sin año → compra en el primer año proyectado (igual que el motor)
+    const anioSel = r.anio || String(a0)
+    const anios = ['existente', ...Array.from({length:nH},(_,i)=>String(a0+i))]
+    if(!anios.includes(anioSel)) anios.push(anioSel)
+    const anioOpts = anios.map(a=>`<option value="${a}" ${a===anioSel?'selected':''}>${a==='existente'?'Existente':a}</option>`).join('')
     return `<tr data-id="${r.id}" style="border-bottom:1px solid var(--border2)">
       <td style="padding:6px 6px">
-        <input type="text" value="${r.nombre}" placeholder="Descripción del activo"
+        <input type="text" value="${esc(r.nombre)}" placeholder="Descripción del activo"
           style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 8px;color:var(--text1);font-size:12px"
           onchange="updateCapexRow(${r.id},'nombre',this.value)">
       </td>
@@ -1494,6 +1597,10 @@ function renderCapexTable(){
         <input type="number" value="${r.valor||''}" placeholder="0" min="0"
           style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 8px;color:var(--text1);font-size:12px;text-align:right"
           onchange="updateCapexRow(${r.id},'valor',parseFloat(this.value)||0)">
+      </td>
+      <td style="padding:6px 6px;text-align:center">
+        <select style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:var(--text1);font-size:12px"
+          onchange="updateCapexRow(${r.id},'anio',this.value)">${anioOpts}</select>
       </td>
       <td style="padding:6px 6px;text-align:center">
         <select style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:var(--text1);font-size:12px"
@@ -1534,11 +1641,8 @@ function updateCapexRow(id, field, value){
 }
 
 function syncCapexToDepFields(totalValor, totalDep){
-  // Auto-fill depreciation in P&L (pl-dep-1, pl-dep-2, pl-dep-3)
-  for(let i=1; i<=3; i++){
-    const el = document.getElementById('pl-dep-'+i)
-    if(el) el.value = totalDep > 0 ? Math.round(totalDep) : (el.value || 0)
-  }
+  // Ya NO sobrescribe la depreciación histórica del P&L (pl-dep-1..3): esos son datos reales del
+  // cliente. La depreciación proyectada por año la calcula el motor desde la tabla de activos.
   // Sync aggregates to hidden inputs (always exist in HTML)
   const ppeEl = document.getElementById('s-ppe')
   if(ppeEl) ppeEl.value = totalValor
@@ -1633,8 +1737,7 @@ function renderDeudaTable(){
       </td>
       <td style="padding:6px 6px;text-align:center">
         <select style="${inputStyle}" onchange="updateDeudaRow(${r.id},'tipo',this.value)">
-          <option value="cuota" ${r.tipo!=='abono'?'selected':''}>Cuota fija</option>
-          <option value="abono" ${r.tipo==='abono'?'selected':''}>Abono constante</option>
+          ${Object.entries(TIPOS_AMORT).map(([k,l])=>`<option value="${k}" ${(r.tipo||'cuota')===k?'selected':''}>${l}</option>`).join('')}
         </select>
       </td>
       <td style="padding:6px 6px;text-align:right;color:var(--accent);font-size:12px">${serv1 > 0 ? fmtCOP(serv1) : '—'}</td>
@@ -1648,6 +1751,65 @@ function renderDeudaTable(){
 }
 
 function getDeudaData(){ return JSON.stringify(DEUDA_ROWS) }
+
+// ── TRAMOS ADICIONALES DEL FINANCIAMIENTO SOLICITADO ──
+const TRAMOS_ROWS = []   // [{id, nombre, monto, tasa, plazo, gracia, tipo, fecha}]
+function addTramoRow(nombre='', monto=0, tasa, plazo, gracia=0, tipo='abono', fecha){
+  TRAMOS_ROWS.push({ id: Date.now() + Math.random(), nombre, monto,
+    tasa: tasa ?? (parseFloat(document.getElementById('c-tasa')?.value)||14),
+    plazo: plazo ?? (parseInt(document.getElementById('c-plazo')?.value)||12),
+    gracia, tipo, fecha: fecha || document.getElementById('c-fecha')?.value || '' })
+  renderTramosTable()
+}
+function removeTramoRow(id){
+  const i = TRAMOS_ROWS.findIndex(r => r.id === id)
+  if(i >= 0){ TRAMOS_ROWS.splice(i, 1); renderTramosTable() }
+}
+function updateTramoRow(id, field, value){
+  const row = TRAMOS_ROWS.find(r => r.id === id)
+  if(row){ row[field] = value; updateTramosTotal() }
+}
+function montoTotalSolicitado(){
+  return (parseFloat(document.getElementById('c-monto')?.value)||0) + TRAMOS_ROWS.reduce((s,r)=>s+(parseFloat(r.monto)||0),0)
+}
+function updateTramosTotal(){
+  const el = document.getElementById('tramos-total')
+  if(el) el.textContent = TRAMOS_ROWS.length ? fmtCOP(montoTotalSolicitado()) : '—'
+  if(typeof updatePreview === 'function' && document.getElementById('prev-monto')) updatePreview()
+}
+function renderTramosTable(){
+  const tbody = document.getElementById('tramos-body')
+  if(!tbody) return
+  if(TRAMOS_ROWS.length === 0){
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:16px;color:var(--text3);font-size:13px">
+      Un solo tramo — usa "+ Agregar tramo" si el financiamiento tiene varias líneas</td></tr>`
+    updateTramosTotal(); return
+  }
+  const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')
+  const st = 'background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 8px;color:var(--text1);font-size:12px'
+  const tipos = Object.entries(TIPOS_AMORT).filter(([k])=>k!=='sin_servicio')
+  tbody.innerHTML = TRAMOS_ROWS.map(r => `<tr data-id="${r.id}" style="border-bottom:1px solid var(--border2)">
+      <td style="padding:6px"><input type="text" value="${esc(r.nombre)}" placeholder="Ej: Línea revolvente inventario" style="width:100%;${st}" onchange="updateTramoRow(${r.id},'nombre',this.value)"></td>
+      <td style="padding:6px"><input type="number" value="${r.monto||''}" placeholder="0" min="0" style="width:100%;${st};text-align:right" onchange="updateTramoRow(${r.id},'monto',parseFloat(this.value)||0)"></td>
+      <td style="padding:6px;text-align:center"><input type="number" value="${r.tasa}" step="0.25" style="width:70px;${st};text-align:center" onchange="updateTramoRow(${r.id},'tasa',parseFloat(this.value)||0)"></td>
+      <td style="padding:6px;text-align:center"><input type="number" value="${r.plazo}" min="1" style="width:64px;${st};text-align:center" onchange="updateTramoRow(${r.id},'plazo',parseInt(this.value)||0)"></td>
+      <td style="padding:6px;text-align:center"><input type="number" value="${r.gracia||0}" min="0" style="width:58px;${st};text-align:center" onchange="updateTramoRow(${r.id},'gracia',parseInt(this.value)||0)"></td>
+      <td style="padding:6px;text-align:center"><select style="${st}" onchange="updateTramoRow(${r.id},'tipo',this.value)">
+        ${tipos.map(([k,l])=>`<option value="${k}" ${r.tipo===k?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td style="padding:6px;text-align:center"><input type="month" value="${esc(r.fecha)}" style="${st}" onchange="updateTramoRow(${r.id},'fecha',this.value)"></td>
+      <td style="padding:6px;text-align:center"><button onclick="removeTramoRow(${r.id})" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;padding:2px 6px" title="Eliminar">✕</button></td>
+    </tr>`).join('')
+  updateTramosTotal()
+}
+function getTramosData(){ return JSON.stringify(TRAMOS_ROWS) }
+function loadTramosData(json){
+  try{
+    const rows = JSON.parse(json)
+    TRAMOS_ROWS.length = 0
+    rows.forEach(r => TRAMOS_ROWS.push(r))
+    renderTramosTable()
+  }catch(e){}
+}
 
 function loadDeudaData(json){
   try{
@@ -1665,10 +1827,53 @@ function calcCapex(){
 
 
 function fmtCOP(v){
+  const m = monedaActual()
   if(!v) return '0'
-  if(Math.abs(v)>=1e9) return (v/1e9).toFixed(2)+'B COP'
-  if(Math.abs(v)>=1e6) return (v/1e6).toFixed(1)+'M COP'
-  return v.toLocaleString('es-CO')+' COP'
+  if(Math.abs(v)>=1e9) return (v/1e9).toFixed(2)+'B '+m
+  if(Math.abs(v)>=1e6) return (v/1e6).toFixed(1)+'M '+m
+  return Math.round(v).toLocaleString('es-CO')+' '+m
+}
+
+// ── CONCILIACIÓN CONTRA UN MODELO EXTERNO ──
+// Cada fila: id del campo de referencia, etiqueta y cómo se obtiene el valor de DT Models.
+const CONC_FILAS = [
+  { id:'ref-ing-0',   l: R=>`Ingresos ${R.years[0]}`,                  v: R=>R.ingresos[0],  f:'M' },
+  { id:'ref-ebitda-0',l: R=>`EBITDA ${R.years[0]}`,                    v: R=>R.ebitda[0],    f:'M' },
+  { id:'ref-ebitda-1',l: R=>`EBITDA ${R.years[1]||''}`,                v: R=>R.ebitda[1],    f:'M' },
+  { id:'ref-serv-1',  l: R=>`Servicio de deuda ${R.years[1]||''}`,     v: R=>R.servDeuda[1], f:'M' },
+  { id:'ref-cob',     l: ()=>'EBITDA / servicio de deuda mín.',        v: R=>minNN(R.cobEbitda), f:'x' },
+  { id:'ref-dscr',    l: ()=>'DSCR mín.',                              v: R=>R.dscrMin,      f:'x' },
+  { id:'ref-lev',     l: ()=>'Deuda neta / EBITDA máx.',               v: R=>maxNN((R.deudaEbitda||[]).filter((_,i)=>R.servDeuda[i]>0)), f:'x' },
+  { id:'ref-caja',    l: ()=>'Caja mínima proyectada',                 v: R=>Math.min(...R.efc.acum), f:'M' },
+]
+function minNN(a){ const v=(a||[]).filter(x=>x!==null&&isFinite(x)); return v.length?Math.min(...v):null }
+function maxNN(a){ const v=(a||[]).filter(x=>x!==null&&isFinite(x)); return v.length?Math.max(...v):null }
+function renderConciliacion(R){
+  const body = document.getElementById('conc-body')
+  if(!body) return
+  // Conserva lo que el analista ya escribió (los inputs se recrean)
+  const prev = {}; CONC_FILAS.forEach(c=>{ const el=document.getElementById(c.id); if(el) prev[c.id]=el.value })
+  const fmtV = (v,f) => v===null||v===undefined||!isFinite(v) ? '—' : f==='x' ? v.toFixed(2)+'x' : (v/1e6).toFixed(2)+'M'
+  body.innerHTML = CONC_FILAS.map(c=>{
+    const ours = c.v(R)
+    const val = prev[c.id] ?? (window._concRestore||{})[c.id] ?? ''
+    return `<tr><td style="text-align:left">${c.l(R)}</td>
+      <td><input class="year-input" id="${c.id}" type="number" step="any" value="${val}" placeholder="${c.f==='x'?'ej. 1.44':'valor absoluto'}"
+        oninput="actualizarConciliacion()" style="width:130px"></td>
+      <td data-ours="${ours??''}" data-f="${c.f}">${fmtV(ours,c.f)}</td><td id="${c.id}-dif">—</td></tr>`
+  }).join('')
+  actualizarConciliacion()
+}
+function actualizarConciliacion(){
+  CONC_FILAS.forEach(c=>{
+    const el = document.getElementById(c.id), dif = document.getElementById(c.id+'-dif')
+    if(!el || !dif) return
+    const ref = parseFloat(el.value), ours = parseFloat(el.parentElement.nextElementSibling.dataset.ours)
+    if(isNaN(ref) || isNaN(ours) || ref===0){ dif.textContent='—'; dif.style.color=''; return }
+    const d = ours/ref - 1, a = Math.abs(d)
+    dif.textContent = (d>=0?'+':'')+(d*100).toFixed(1)+'%'
+    dif.style.color = a<=0.02?'var(--ok)':a<=0.10?'var(--warn)':'var(--danger)'
+  })
 }
 
 // ── ESTADO DE FLUJO DE CAJA ──
@@ -1693,16 +1898,19 @@ function renderEFC(R){
     { l: '🔵 FLUJO OPERATIVO',       vals: R.efc.op,   sect: false, bold: true },
     { l: '  (+) Utilidad Neta',      vals: R.uan,       sect: false },
     { l: '  (+) Depreciación',       vals: R.depreciacion, sect: false },
+    { l: '  (−) Variación capital de trabajo', vals: (R.efc.dkt||Array(R.n).fill(0)).map(v => -v), sect: false },
     { l: '',                          blank: true },
     { l: '🟡 FLUJO DE INVERSIÓN',    vals: R.efc.inv,  sect: false, bold: true },
-    { l: '  (−) Capex Total',        vals: R.efc.inv.map(v => -v), sect: false },
+    { l: '  (−) Capex de mantenimiento', vals: (R.efc.capexMant||Array(R.n).fill(0)).map(v => -v), sect: false },
+    { l: '  (−) Compra de activos',  vals: (R.efc.capex||Array(R.n).fill(0)).map(v => -v), sect: false },
     { l: '',                          blank: true },
     { l: '🟢 FLUJO DE FINANCIACIÓN', vals: R.efc.fin,  sect: false, bold: true },
-    { l: '  (+) Nuevo crédito',      vals: R.efc.fin.map((v,i) => v + R.servDeuda[i]), sect: false },
+    { l: '  (+) Desembolsos crédito nuevo', vals: R.efc.desembolsos || R.efc.fin.map((v,i) => v + R.servDeuda[i]), sect: false },
     { l: '  (−) Servicio deuda',     vals: R.servDeuda.map(v => -v), sect: false },
     { l: '',                          blank: true },
     { l: '━ FLUJO NETO DEL PERÍODO', vals: R.efc.neto,  bold: true, line: true },
-    { l: '━ CAJA ACUMULADA',         vals: R.efc.acum,  bold: true, line: true },
+    { l: '  Caja al inicio del año',  vals: R.efc.acum.map((_,i)=> i===0 ? (R.efc.cajaIni||0) : R.efc.acum[i-1]), sect: false },
+    { l: '━ CAJA AL CIERRE',         vals: R.efc.acum,  bold: true, line: true },
   ]
 
   body.innerHTML = rows.map(r => {
@@ -1727,7 +1935,7 @@ function renderTablaM(R){
   if(!head||!body) return
   const mon = document.getElementById('f-moneda')?.value||'COP'
   const f = v => '$'+(v/1e6).toFixed(2)+'M'
-  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0)
+  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
   head.innerHTML = '<th>Mes</th><th>Saldo Inicial</th><th>Interés</th><th>Capital</th><th>Cuota Total</th><th>Saldo Final</th>'
   body.innerHTML = rows.map(r=>`
     <tr>
@@ -1871,8 +2079,8 @@ function exportarPDF(){
     {k:'base',     n:'Caso Base',       c:C.ok},
     {k:'moderate', n:'Downside Mod.',   c:C.warn},
     {k:'severe',   n:'Downside Sev.',   c:C.danger},
-    {k:'trm20',    n:'TRM +20%',        c:C.warn},
-    {k:'trm40',    n:'TRM +40%',        c:C.danger},
+    {k:'trm20',    n:'Devaluación +20%', c:C.warn},
+    {k:'trm40',    n:'Devaluación +40%', c:C.danger},
   ].filter(s=>stress[s.k]&&stress[s.k].some(v=>v!==null))
 
   doc.setFillColor(...C.surf); doc.rect(8,28,W-16,6,'F')
@@ -1933,7 +2141,7 @@ function exportarPDF(){
 function exportTablaExcel(){
   if(!calcResults) return
   const R = calcResults
-  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0)
+  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
   const empresa = document.getElementById('f-empresa')?.value||'Cliente'
   const wb = XLSX.utils.book_new()
   const wsData = [
@@ -1994,7 +2202,7 @@ function renderResults(){
   document.getElementById('res-score-num').className = 'score-num '+(R.score>=75?'c-ok':R.score>=55?'c-warn':'c-danger')
 
   const fmt=(v,t='x')=>v===null||v===undefined?'—':t==='x'?v.toFixed(2)+'x':t==='%'?(v*100).toFixed(1)+'%':t==='M'?'$'+(v/1e6).toFixed(2)+'M':v
-  const monto = R.params.monto
+  const monto = R.params.montoTotal ?? R.params.monto
   document.getElementById('r-monto').textContent   = fmt(monto,'M')
   document.getElementById('r-dscr').textContent    = fmt(R.dscrMin,'x')
   document.getElementById('r-dscr').className      = 'result-value '+(R.dscrMin>=1.3?'c-ok':R.dscrMin>=1.0?'c-warn':'c-danger')
@@ -2010,7 +2218,10 @@ function renderResults(){
   const peakIdx = R.ebitda.indexOf(Math.max(...R.ebitda))
   document.getElementById('r-ebitda').textContent  = fmt(R.ebitda[peakIdx],'M')
   document.getElementById('r-capmax').textContent  = fmt(R.montoMax,'M')
-  document.getElementById('r-tasa').textContent    = `${(R.params.tasa_na*100).toFixed(1)}% / ${R.params.plazo}M`
+  const tipoCorto = {cuota:'cuota fija', bullet:'bullet', revolvente:'revolvente'}[R.params.tipo]
+  const extraTasa = [tipoCorto, (R.tramos||[]).length ? `+${R.tramos.length} tramo(s)` : ''].filter(Boolean).join(' · ')
+  document.getElementById('r-tasa').innerHTML = `${(R.params.tasa_na*100).toFixed(1)}% / ${R.params.plazo}M` +
+    (extraTasa ? `<div style="font-size:11px;font-weight:400;color:var(--text2);margin-top:2px">${extraTasa}</div>` : '')
   document.getElementById('r-verdict').textContent = R.verdict
   document.getElementById('r-verdict').className   = 'result-value '+(R.score>=75?'c-ok':R.score>=55?'c-warn':'c-danger')
 
@@ -2037,6 +2248,7 @@ function renderResults(){
   renderEFC(R)
   renderTablaM(R)
   renderBreakeven(R)
+  renderConciliacion(R)
 
   // Chart
   const ctx = document.getElementById('res-chart')
@@ -2079,7 +2291,8 @@ function renderResults(){
     {l:'EBITDA/Serv. Deuda (x)', vals:R.cobEbitda||R.dscr.map(()=>null), f:'x'},
     {l:'LLCR (x)',             vals:R.llcr,      f:'x'},
     {l:'ICR (x)',              vals:R.icr,       f:'x'},
-    {l:'Deuda Fin./EBITDA (x)', vals:R.deudaEbitda||R.dscr.map(()=>null), f:'x'},
+    {l:'Deuda Fin. neta/EBITDA (x)', vals:R.deudaEbitda||R.dscr.map(()=>null), f:'x'},
+    {l:'Deuda Fin. bruta máx./EBITDA (x)', vals:R.deudaBrutaEbitda||R.dscr.map(()=>null), f:'x'},
     {l:'Holgura Ingresos (%)', vals:R.breakeven, f:'bp'},
     {l:'Deuda/Patrimonio',     vals:R.dPat,      f:'x'},
   ]
@@ -2108,8 +2321,8 @@ function renderResults(){
     {label:'📊 Caso Base',      cls:'c-ok',    key:'base',     desc:'Sin shocks'},
     {label:'⚠️ Downside Mod.',  cls:'c-warn',  key:'moderate', desc:'−10% Ing · −5pp MB · +200bps · +10% OPEX'},
     {label:'🔴 Downside Sev.',  cls:'c-danger',key:'severe',   desc:'−20% Ing · −10pp MB · +400bps · +20% OPEX'},
-    {label:'💱 TRM +20%',       cls:'c-warn',  key:'trm20',    desc:'Devaluación COP/USD +20% (30% costos en USD)'},
-    {label:'💱 TRM +40%',       cls:'c-danger',key:'trm40',    desc:'Devaluación COP/USD +40% — crisis cambiaria'},
+    {label:'💱 Devaluación +20%', cls:'c-warn',  key:'trm20',    desc:`${R.moneda||'Moneda local'}/USD +20% (${Math.round((R.params.pctCostoUSD??0.3)*100)}% costos en divisa)`},
+    {label:'💱 Devaluación +40%', cls:'c-danger',key:'trm40',    desc:`${R.moneda||'Moneda local'}/USD +40% — crisis cambiaria`},
   ]
   stressEl.innerHTML = stressData.map(s=>`
     <div class="stress-col">
@@ -2146,27 +2359,46 @@ function collectInputs(){
     })
   }
   // Step 3 — Balance
-  ;['b-ac','b-anc','b-pc','b-pnc'].forEach(id=>{ inp[id]=gv(id) })
+  ;['b-ac','b-anc','b-pc','b-pnc','b-caja','b-inv'].forEach(id=>{ inp[id]=gv(id) })
   // Step 4 — Credit
-  ;['c-monto','c-tasa','c-plazo','c-gracia','c-fecha',
+  ;['c-monto','c-tasa','c-plazo','c-gracia','c-fecha','c-tipo',
     'c-garantia','c-val-garantia','c-avalista'].forEach(id=>{ inp[id]=gv(id) })
   // Step 5 — Assumptions
-  ;['s-inflacion','s-ppe','s-ppe-vida','c-isr','s-capex-mant','s-dkt'].forEach(id=>{ inp[id]=gv(id) })
-  for(let i=0;i<5;i++){
-    ;['s-ing','s-mb','s-opex'].forEach(f=>{ inp[`${f}-${i}`]=gv(`${f}-${i}`) })
-  }
+  ;['s-horizonte','s-inflacion','s-tc','s-pct-usd','s-ppe','s-ppe-vida','s-ppe-dep-total','c-isr','s-capex-mant','s-dkt'].forEach(id=>{ inp[id]=gv(id) })
+  // Supuestos por año (hasta 10 años): se guardan los del horizonte elegido
+  // (los años vacíos se guardan con el valor del año anterior, igual que los usa el motor)
+  SUP_FILAS.forEach(f=>{
+    let prev = ''
+    for(let i=0;i<horizonteActual();i++){
+      const v = SUP[`${f.k}-${i}`]
+      if(f.noCarry){ if(v!==undefined && v!=='') inp[`${f.k}-${i}`] = v; continue }
+      if(v!==undefined && v!=='') prev = v
+      if(prev!=='') inp[`${f.k}-${i}`] = prev
+    }
+  })
   // Year headers
   ;['yr-h-1','yr-h-2','yr-h-3'].forEach(id=>{ inp[id]=gv(id) })
   // Capex table
   inp['_capex'] = getCapexData()
   // Existing debt table
   inp['_deuda'] = getDeudaData()
+  // Additional tranches of the requested financing
+  inp['_tramos'] = getTramosData()
+  // Reference values typed in the reconciliation table
+  CONC_FILAS.forEach(c=>{ const el=document.getElementById(c.id); if(el && el.value!=='') inp[c.id]=el.value })
   return inp
 }
 
 // ── Helper: restore all raw inputs ──
 function restoreInputs(inp){
   if(!inp) return
+  // Supuestos por año: van al almacén SUP (la tabla se dibuja según el horizonte).
+  // Se borran los valores por defecto para que no se mezclen con los del modelo guardado.
+  if(Object.keys(inp).some(id=>/^(s-(ing|mb|opex|dkt|capex-mant)|p-ing)-\d+$/.test(id)))
+    Object.keys(SUP).forEach(k=>delete SUP[k])
+  Object.keys(inp).forEach(id=>{
+    if(/^(s-(ing|mb|opex|dkt|capex-mant)|p-ing)-\d+$/.test(id) && inp[id]!==undefined && inp[id]!=='') SUP[id] = String(inp[id])
+  })
   Object.keys(inp).forEach(id=>{
     const el=document.getElementById(id)
     if(el && inp[id]!==undefined && inp[id]!=='') el.value=inp[id]
@@ -2183,6 +2415,11 @@ function restoreInputs(inp){
   if(inp['_capex']) loadCapexData(inp['_capex'])
   // Restore existing debt table
   if(inp['_deuda']) loadDeudaData(inp['_deuda'])
+  if(inp['_tramos']) loadTramosData(inp['_tramos'])
+  // Valores de conciliación: se pintan cuando se dibujen los resultados
+  window._concRestore = {}; CONC_FILAS.forEach(c=>{ if(inp[c.id]!==undefined) window._concRestore[c.id]=inp[c.id] })
+  syncMonedaLabels()
+  renderSupuestosTable()
 }
 
 function saveAndFinish(){

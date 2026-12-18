@@ -16,57 +16,168 @@ function numOr(get, id, def){
   return isNaN(v) ? def : v
 }
 
-// ── Tabla mensual del crédito solicitado (abono constante a capital tras la gracia) ──
-function buildMonthlyTable(monto, tasa_na, plazo, gracia){
-  const tM = tasa_na/12
-  const amort = Math.max(plazo - gracia, 0)
-  const cuotaM = amort > 0 ? monto / amort : 0
-  const rows = []
+// ══════════════════════════════════════════════════════════════════════
+// DEUDA — cronograma mensual único para créditos nuevos y vigentes
+//
+// Tipos de amortización:
+//   'abono'        abono constante a capital tras la gracia (intereses sobre saldo)
+//   'cuota'        cuota fija (sistema francés) tras la gracia
+//   'bullet'       solo intereses; todo el capital al vencimiento
+//   'revolvente'   línea que se renueva: solo intereses durante todo el horizonte,
+//                  el saldo se mantiene (cupos rotativos, líneas C/P que renuevan)
+//   'sin_servicio' deuda sin servicio en el horizonte (p. ej. préstamo de socios
+//                  subordinado): no paga intereses ni capital, pero cuenta como deuda
+// ══════════════════════════════════════════════════════════════════════
+const TIPOS_AMORT = {
+  abono:        'Abono constante',
+  cuota:        'Cuota fija',
+  bullet:       'Bullet (capital al final)',
+  revolvente:   'Revolvente / renovable',
+  sin_servicio: 'Sin servicio (subordinada)',
+}
+
+// Cronograma mensual de un crédito sobre la línea de tiempo del modelo.
+// L = {monto, tasa (decimal anual N.A.), plazo (meses), gracia (meses), tipo, offset (mes del
+// modelo en que se desembolsa: 0 = enero del primer año proyectado)}.
+// Devuelve arreglos de nMonths: interes, capital, saldoIni (tras el desembolso) y saldoFin.
+function scheduleLoan(L, nMonths){
+  const int = Array(nMonths).fill(0), cap = Array(nMonths).fill(0)
+  const saldoIni = Array(nMonths).fill(0), saldoFin = Array(nMonths).fill(0)
+  const monto  = Math.max(parseFloat(L.monto) || 0, 0)
+  const r      = (parseFloat(L.tasa) || 0) / 12
+  const tipo   = TIPOS_AMORT[L.tipo] ? L.tipo : 'abono'
+  const offset = Math.max(parseInt(L.offset) || 0, 0)
+  const plazoIn = parseInt(L.plazo) || 0
+  const sinPlazo = tipo === 'revolvente' || tipo === 'sin_servicio'
+  const plazo  = sinPlazo ? Infinity : plazoIn
+  const gracia = Math.min(Math.max(parseInt(L.gracia) || 0, 0), Math.max(plazoIn - 1, 0))
+  if(monto <= 0 || (!sinPlazo && plazo <= 0)) return { int, cap, saldoIni, saldoFin }
+  const nAmort = Math.max(plazo - gracia, 1)
+  const abono  = monto / nAmort
+  const cuotaF = r > 0 ? monto * r / (1 - Math.pow(1 + r, -nAmort)) : monto / nAmort
   let saldo = monto
-  for(let m=1; m<=plazo; m++){
-    const intM = saldo * tM
-    const capM = m <= gracia ? 0 : Math.min(cuotaM, saldo)
-    const cuota = intM + capM
-    const saldoFin = Math.max(0, saldo - capM)
-    rows.push({mes:m, saldoIni:saldo, interes:intM, capital:capM, cuota, saldoFin})
-    saldo = saldoFin
-    if(saldo <= 0.01) break
+  for(let m = offset, k = 1; m < nMonths && k <= plazo && saldo > 0.005; m++, k++){
+    const intM = tipo === 'sin_servicio' ? 0 : saldo * r
+    let capM = 0
+    if(tipo === 'abono' && k > gracia)  capM = abono
+    if(tipo === 'cuota' && k > gracia)  capM = cuotaF - intM
+    if(tipo === 'bullet' && k === plazo) capM = saldo
+    if(!sinPlazo && k === plazo)        capM = saldo      // el último mes cancela el saldo
+    capM = Math.min(Math.max(capM, 0), saldo)
+    saldoIni[m] = saldo; int[m] = intM; cap[m] = capM
+    saldo -= capM
+    saldoFin[m] = saldo
+  }
+  // Revolvente / sin servicio: el saldo sigue vigente hasta el final del horizonte (ya cubierto en el
+  // bucle). Créditos con plazo: después de cancelar, saldo 0.
+  return { int, cap, saldoIni, saldoFin }
+}
+
+// Agrega cronogramas mensuales en años del modelo (año 0 = meses 0–11)
+function aggregateYears(scheds, nYears){
+  const z = () => Array(nYears).fill(0)
+  const intereses = z(), capital = z(), saldoFin = z(), saldoPico = z(), saldoProm = z()
+  for(let y = 0; y < nYears; y++){
+    for(let m = y*12; m < y*12 + 12; m++){
+      let ini = 0
+      scheds.forEach(s => { intereses[y] += s.int[m]; capital[y] += s.cap[m]; ini += s.saldoIni[m] })
+      saldoPico[y] = Math.max(saldoPico[y], ini)
+      saldoProm[y] += ini / 12
+    }
+    const mEnd = y*12 + 11
+    scheds.forEach(s => { saldoFin[y] += s.saldoFin[mEnd] })
+  }
+  return { intereses, capital, saldoFin, saldoPico, saldoProm }
+}
+
+// ── Tabla mensual del crédito solicitado (para la tabla de amortización y exportes) ──
+// Mismo cronograma que usa el motor. Para revolvente se muestran los meses del plazo (solo intereses).
+function buildMonthlyTable(monto, tasa_na, plazo, gracia, tipo){
+  const t = tipo || 'abono'
+  const plazoT = parseInt(plazo) || 0
+  if(t === 'revolvente' || t === 'sin_servicio'){
+    const rows = []
+    for(let m=1; m<=plazoT; m++){
+      const intM = t === 'sin_servicio' ? 0 : monto * tasa_na/12
+      rows.push({mes:m, saldoIni:monto, interes:intM, capital:0, cuota:intM, saldoFin:monto})
+    }
+    return rows
+  }
+  const s = scheduleLoan({monto, tasa:tasa_na, plazo:plazoT, gracia, tipo:t, offset:0}, plazoT)
+  const rows = []
+  for(let m=0; m<plazoT; m++){
+    if(s.saldoIni[m] <= 0.005) break
+    rows.push({mes:m+1, saldoIni:s.saldoIni[m], interes:s.int[m], capital:s.cap[m],
+               cuota:s.int[m]+s.cap[m], saldoFin:s.saldoFin[m]})
   }
   return rows
 }
 
-// Cronograma mensual de un crédito existente, agregado en años del modelo
-// tipo 'cuota' = cuota fija (francés) · 'abono' = abono constante a capital
-function scheduleDeuda(row, nYears){
-  const intereses = Array(nYears).fill(0), capital = Array(nYears).fill(0)
-  let saldo = parseFloat(row.saldo) || 0
-  const r = (parseFloat(row.tasa) || 0) / 100 / 12
-  const m = parseInt(row.plazo) || 0
-  if(saldo <= 0 || m <= 0) return { intereses, capital }
-  const cuotaFija = r > 0 ? saldo * r / (1 - Math.pow(1 + r, -m)) : saldo / m
-  const abono = saldo / m
-  for(let k = 0; k < m && k < nYears * 12; k++){
-    const y = Math.floor(k / 12)
-    const intM = saldo * r
-    let capM = row.tipo === 'abono' ? abono : cuotaFija - intM
-    if(k === m - 1) capM = saldo            // último mes cancela el saldo
-    capM = Math.min(Math.max(capM, 0), saldo)
-    intereses[y] += intM; capital[y] += capM
-    saldo -= capM
-  }
-  return { intereses, capital }
+// Crédito vigente → parámetros de scheduleLoan (tasa en % N.A., plazo restante en meses)
+function deudaToLoan(row, offset){
+  return { monto: parseFloat(row.saldo)||0, tasa: (parseFloat(row.tasa)||0)/100,
+           plazo: parseInt(row.plazo)||0, gracia: parseInt(row.gracia)||0,
+           tipo: row.tipo || 'cuota', offset: offset||0 }
 }
 
-// Suma de una lista de créditos existentes por año
-function scheduleDeudaRows(rows, nYears){
-  const intereses = Array(nYears).fill(0), capital = Array(nYears).fill(0)
-  let saldoIni = 0
-  ;(rows||[]).forEach(row => {
-    saldoIni += parseFloat(row.saldo) || 0
-    const s = scheduleDeuda(row, nYears)
-    for(let i = 0; i < nYears; i++){ intereses[i] += s.intereses[i]; capital[i] += s.capital[i] }
+// Cronograma de un crédito vigente agregado en años, contado desde su primer mes (vista previa del paso 4)
+function scheduleDeuda(row, nYears){
+  const a = aggregateYears([scheduleLoan(deudaToLoan(row, 0), nYears*12)], nYears)
+  return { intereses: a.intereses, capital: a.capital }
+}
+
+// Suma de una lista de créditos existentes por año (vista previa del paso 4)
+function scheduleDeudaRows(rows, nYears, offset){
+  const scheds = (rows||[]).map(r => scheduleLoan(deudaToLoan(r, offset||0), nYears*12))
+  const a = aggregateYears(scheds, nYears)
+  const saldoIni = (rows||[]).reduce((s,r)=>s+(parseFloat(r.saldo)||0), 0)
+  return { intereses: a.intereses, capital: a.capital, saldoIni }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// CAPEX — depreciación por activo según su año de compra
+// row = {valor, vida (años), metodo ('lineal'|'acelerada'|'suma_digitos'), anio}
+//   anio = 'existente'  → activo que ya está en el balance: deprecia desde el año 1, sin salida de caja
+//   anio = 'AAAA'       → compra en ese año: sale caja ese año y deprecia desde ese año
+//   sin anio (modelos guardados antes) → compra en el primer año proyectado
+// ══════════════════════════════════════════════════════════════════════
+function depSchedule(valor, vida, metodo){
+  const v = parseFloat(valor)||0, n = parseInt(vida)||0
+  if(v <= 0 || n <= 0) return []
+  if(metodo === 'suma_digitos'){
+    const s = n*(n+1)/2
+    return Array.from({length:n}, (_,k)=> v*(n-k)/s)
+  }
+  if(metodo === 'acelerada'){
+    // Saldo decreciente al 150%, con cambio a línea recta cuando esta deprecia más
+    const out = []; let libro = v
+    for(let k=0;k<n;k++){
+      const db = libro * 1.5 / n, sl = libro / (n-k)
+      const d = k === n-1 ? libro : Math.max(db, sl)
+      out.push(d); libro -= d
+    }
+    return out
+  }
+  return Array(n).fill(v/n)
+}
+
+function capexPorAnio(rows, anioIni, nYears){
+  const dep = Array(nYears).fill(0), inversion = Array(nYears).fill(0)
+  let ppeExistente = 0
+  ;(rows||[]).forEach(r => {
+    const valor = parseFloat(r.valor)||0
+    if(valor <= 0) return
+    let y0
+    if(r.anio === 'existente'){ y0 = 0; ppeExistente += valor }
+    else {
+      const a = parseInt(r.anio)
+      y0 = isNaN(a) ? 0 : a - anioIni
+      if(y0 < 0) y0 = 0
+      if(y0 < nYears) inversion[y0] += valor
+    }
+    depSchedule(valor, r.vida, r.metodo).forEach((d,k)=>{ if(y0+k < nYears) dep[y0+k] += d })
   })
-  return { intereses, capital, saldoIni }
+  return { dep, inversion, ppeExistente }
 }
 
 // ── Referencia histórica: márgenes y crecimiento reales del P&L (años 1–3) ──
@@ -106,7 +217,27 @@ function calcEngine(get){
   const tasa_na  = numOr(get, 'c-tasa', 14)/100
   const plazo    = parseInt(get('c-plazo'))||60
   const gracia   = parseInt(get('c-gracia'))||0
+  const tipoCred = TIPOS_AMORT[get('c-tipo')] ? get('c-tipo') : 'abono'
   const isr      = numOr(get, 'c-isr', 33)/100
+  // Línea de tiempo: el año 1 proyectado es el año del primer desembolso; el mes del desembolso
+  // fija desde cuándo corre el servicio de la deuda (y el saldo "actual" de la deuda vigente).
+  const fechaStr = String(get('c-fecha')||'')
+  const anioIni  = parseInt(fechaStr.slice(0,4)) || new Date().getFullYear()
+  const mesIni   = Math.min(Math.max(parseInt(fechaStr.slice(5,7)) || 1, 1), 12)
+  const offset0  = mesIni - 1
+  const nMeses   = n * 12
+  // Fracción del año 1 que corre después del desembolso: las coberturas del año 1 comparan
+  // el servicio de esos meses con la caja de esos mismos meses (no con la del año completo).
+  const fAnio    = Array.from({length:n}, (_,i)=> i===0 ? (12-offset0)/12 : 1)
+  // Supuesto por año con valor por defecto: `${id}-${i}` si existe y no está vacío; si no, el
+  // del último año con dato; si no, el campo único `id`.
+  const porAnio = (id, i, def) => {
+    for(let k=i; k>=0; k--){
+      const v = get(`${id}-${k}`)
+      if(v!==undefined && v!==null && String(v).trim()!=='' && !isNaN(parseFloat(v))) return parseFloat(v)
+    }
+    return numOr(get, id, def)
+  }
   // PPE: valor de la tabla Capex. Si no hay tabla, la depreciación usa la histórica del último año
   // (antes suponía que el crédito compraba activos: PPE = monto ÷ 10 años).
   const ppe      = parseFloat(get('s-ppe'))||0
@@ -123,10 +254,12 @@ function calcEngine(get){
   let ingActual = baseIng2
   // Supuesto del año i: usa el valor de ese año si existe (el visor permite hasta 10 años);
   // si no, el del año 5 (el asistente captura 5 años).
-  const sup = (k, i, def) => {
-    const own = get(`${k}-${i}`)
-    return numOr(get, (own!==undefined && String(own).trim()!=='') ? `${k}-${i}` : `${k}-${Math.min(i,4)}`, def)
-  }
+  const sup = (k, i, def) => porAnio(k, i, def)
+  // Tabla de activos (Capex) por año de compra
+  let capexRows = []
+  try{ capexRows = JSON.parse(get('_capex') || '[]') || [] }catch(e){ capexRows = [] }
+  const CX = capexPorAnio(capexRows, anioIni, n)
+  const hayCapexTabla = capexRows.some(r => (parseFloat(r.valor)||0) > 0)
   for(let i=0;i<n;i++){
     const gIng  = sup('s-ing',  i, 10)/100
     const gMB   = sup('s-mb',   i, 40)/100
@@ -139,10 +272,12 @@ function calcEngine(get){
     const ing = ingActual * ramp
     const cv  = ing * (1 - gMB)
     const op  = ing * gOpex
-    // Use capex table total dep if available, else fallback to ppe/vida
+    // Depreciación: valor del visor si existe; si no, la de la tabla de activos por año de compra;
+    // sin tabla, la histórica del último año (o PPE ÷ vida en modelos antiguos).
     const capexDepTotal = parseFloat(get('s-ppe-dep-total')) || 0
     const depAbs = get(`p-dep-${i}`)
     const dep = (depAbs!==undefined && String(depAbs).trim()!=='') ? (parseFloat(depAbs)||0)
+              : hayCapexTabla ? CX.dep[i]
               : capexDepTotal > 0 ? capexDepTotal : (ppe > 0 && ppeVida > 0 ? ppe / ppeVida : depHist)
     otrosIng.push(parseFloat(get(`p-oi-${i}`))||0)      // otros ingresos no operacionales (visor)
     gfVig.push(parseFloat(get(`p-gfvig-${i}`))||0)      // intereses de deuda vigente sin tabla (visor)
@@ -153,73 +288,111 @@ function calcEngine(get){
     ebitda.push(ing - cv - op)
   }
 
-  // Debt schedule — crédito solicitado, mes a mes (abono constante a capital tras la gracia),
-  // agregado en años del modelo. Es el mismo cronograma de la Tabla de Amortización Mensual,
-  // así que la gracia en meses (6, 18…) cae en el año correcto.
-  const amort = plazo - gracia
-  const tM = tasa_na/12
-  const interesesNuevo = Array(n).fill(0), capitalNuevo = Array(n).fill(0)
-  buildMonthlyTable(monto, tasa_na, plazo, gracia).forEach(r=>{
-    const y = Math.floor((r.mes-1)/12)
-    if(y < n){ interesesNuevo[y] += r.interes; capitalNuevo[y] += r.capital }
-  })
-
-  // ── DEUDA CONSOLIDADA = crédito solicitado + deuda financiera existente ──
-  // A partir de aquí `intereses`, `capital` y `servDeuda` son CONSOLIDADOS:
-  // alimentan UAI/impuestos, DSCR, ICR, estrés, flujo de caja y balance.
+  // ── DEUDA: cronograma MENSUAL sobre la línea de tiempo del modelo ──
+  // · Crédito solicitado: se desembolsa en el mes de c-fecha, con su tipo de amortización.
+  // · Tramos adicionales (_tramos): cada uno con su monto, tasa, plazo, gracia, tipo y fecha.
+  // · Deuda vigente (_deuda): su saldo "actual" corre desde el mes del primer desembolso.
+  const yToOffset = f => {
+    const s = String(f||''); const a = parseInt(s.slice(0,4)), m = parseInt(s.slice(5,7))
+    if(isNaN(a)) return offset0
+    return Math.max((a - anioIni)*12 + ((isNaN(m)?1:m) - 1), 0)
+  }
+  const schedNuevo = scheduleLoan({monto, tasa:tasa_na, plazo, gracia, tipo:tipoCred, offset:offset0}, nMeses)
+  let tramos = []
+  try{ tramos = JSON.parse(get('_tramos') || '[]') || [] }catch(e){ tramos = [] }
+  tramos = tramos.filter(t => (parseFloat(t.monto)||0) > 0)
+  const schedTramos = tramos.map(t => scheduleLoan({
+    monto: parseFloat(t.monto)||0, tasa: (parseFloat(t.tasa)||0)/100, plazo: parseInt(t.plazo)||0,
+    gracia: parseInt(t.gracia)||0, tipo: t.tipo||'abono', offset: yToOffset(t.fecha)}, nMeses))
   let deudaRows = []
   try{ deudaRows = JSON.parse(get('_deuda') || '[]') || [] }catch(e){ deudaRows = [] }
-  const ex = scheduleDeudaRows(deudaRows, n)
-  // Intereses de deuda vigente ingresados como valor anual (visor): se suman a los de la tabla
-  ex.intereses = ex.intereses.map((v,i)=>v+gfVig[i])
-  const intereses = interesesNuevo.map((v,i)=>v+ex.intereses[i])
-  const capital   = capitalNuevo.map((v,i)=>v+ex.capital[i])
+  const schedVig = deudaRows.map(r => scheduleLoan(deudaToLoan(r, offset0), nMeses))
+
+  const AN = aggregateYears([schedNuevo], n)                 // crédito solicitado
+  const AT = aggregateYears(schedTramos, n)                  // tramos adicionales
+  const AV = aggregateYears(schedVig, n)                     // deuda vigente
+  const AA = aggregateYears([schedNuevo, ...schedTramos, ...schedVig], n)   // consolidado
+  // Deuda que amortiza (base del LLCR) y deuda revolvente / sin servicio
+  const esAmort = t => t !== 'revolvente' && t !== 'sin_servicio'
+  const AM = aggregateYears([
+    ...(esAmort(tipoCred) ? [schedNuevo] : []),
+    ...schedTramos.filter((_,k)=>esAmort(tramos[k].tipo||'abono')),
+    ...schedVig.filter((_,k)=>esAmort(deudaRows[k].tipo||'cuota')) ], n)
+  const AR = aggregateYears([
+    ...(!esAmort(tipoCred) ? [schedNuevo] : []),
+    ...schedTramos.filter((_,k)=>!esAmort(tramos[k].tipo||'abono')),
+    ...schedVig.filter((_,k)=>!esAmort(deudaRows[k].tipo||'cuota')) ], n)
+  const interesesNuevo = AN.intereses, capitalNuevo = AN.capital
+  // "Existente" para el cálculo del monto máximo = todo lo que no es el crédito solicitado
+  const exIntereses = AV.intereses.map((v,i)=>v + AT.intereses[i] + gfVig[i])
+  const exCapital   = AV.capital.map((v,i)=>v + AT.capital[i])
+  const saldoVigente = deudaRows.reduce((s,r)=>s+(parseFloat(r.saldo)||0), 0)
+  const montoTramos  = tramos.reduce((s,t)=>s+(parseFloat(t.monto)||0), 0)
+
+  // ── DEUDA CONSOLIDADA: alimenta UAI/impuestos, DSCR, ICR, estrés, flujo de caja y balance ──
+  const intereses = AA.intereses.map((v,i)=>v+gfVig[i])
+  const capital   = AA.capital
   const servDeuda      = intereses.map((v,i)=>v+capital[i])
   const servDeudaNuevo = interesesNuevo.map((v,i)=>v+capitalNuevo[i])
-  const servDeudaExist = ex.intereses.map((v,i)=>v+ex.capital[i])
-  const deudaInicial   = monto + ex.saldoIni
-  // Saldo de deuda financiera total al cierre de cada año
-  const saldoDeuda = []
-  { let sdt = deudaInicial; for(let i=0;i<n;i++){ sdt = Math.max(0, sdt - capital[i]); saldoDeuda.push(sdt) } }
+  const servDeudaExist = exIntereses.map((v,i)=>v+exCapital[i])
+  const saldoDeuda = AA.saldoFin            // saldo total al cierre de cada año
+  const saldoPico  = AA.saldoPico           // saldo máximo dentro del año (tras desembolsos)
+  const deudaInicial = saldoPico[0] || (monto + montoTramos + saldoVigente)
+  // Desembolsos de crédito nuevo por año (flujo de financiación)
+  const desembolsos = Array(n).fill(0)
+  ;[{monto, f:offset0}, ...tramos.map(t=>({monto:parseFloat(t.monto)||0, f:yToOffset(t.fecha)}))]
+    .forEach(d => { const y = Math.floor(d.f/12); if(y < n) desembolsos[y] += d.monto })
+
   const ebit = ebitda.map((e,i)=>e-depreciacion[i])
   const uai  = ebit.map((e,i)=>e+otrosIng[i]-intereses[i])
   const uan  = uai.map(u=>u>0?u*(1-isr):u)
-  // CFADS = EBITDA − ISR pagado − Capex mantenimiento − ΔKT (definición bancaria completa)
+  // CFADS = EBITDA − ISR pagado − Capex mantenimiento − ΔKT (definición bancaria completa).
+  // El Capex de expansión de la tabla de activos NO descuenta del CFADS (se financia aparte);
+  // sí sale en el flujo de inversión.
   const isr_pago_wiz = uai.map(u => u > 0 ? u * isr : 0)
-  const capexMant = parseFloat(get('s-capex-mant'))||0
-  const dkt       = parseFloat(get('s-dkt'))||0
-  const cfads = ebitda.map((e, i) => e - isr_pago_wiz[i] - capexMant - dkt)
+  const capexMantA = Array.from({length:n}, (_,i)=> porAnio('s-capex-mant', i, 0))
+  const dktA       = Array.from({length:n}, (_,i)=> porAnio('s-dkt', i, 0))
+  const capexMant  = capexMantA[0], dkt = dktA[0]          // compatibilidad (valor del año 1)
+  const cfads = ebitda.map((e, i) => e - isr_pago_wiz[i] - capexMantA[i] - dktA[i])
 
   // ── ESTADO DE FLUJO DE CAJA PROYECTADO ──
-  // Flujo Operativo = Utilidad Neta + Depreciación + ISR no pagado
-  const efc_op = uan.map((u, i) => u + depreciacion[i] + (isr_pago_wiz[i]>0 ? 0 : -isr_pago_wiz[i]))
-  // Flujo de Inversión = Capex total (mantenimiento + crecimiento vía PPE)
+  // Flujo Operativo = Utilidad Neta + Depreciación − ΔKT
+  const efc_op = uan.map((u, i) => u + depreciacion[i] - dktA[i])
+  // Flujo de Inversión = Capex de mantenimiento + compras de la tabla de activos en su año
   const ppeTot    = parseFloat(get('s-ppe'))||0
-  const capexCruc = ppeTot > 0 && ppeVida > 0 ? ppeTot / Math.min(ppeVida, n) : 0
-  const efc_inv = uan.map((_, i) => -(capexMant + (i === 0 ? capexCruc : 0)))
-  // Flujo de Financiación = Nuevo crédito (año 0) − Servicio deuda
-  const efc_fin = servDeuda.map((sd, i) => (i === 0 ? monto : 0) - sd)
+  const capexCruc = !hayCapexTabla && ppeTot > 0 && ppeVida > 0 ? ppeTot / Math.min(ppeVida, n) : 0
+  const capexAnio = CX.inversion.map((v,i)=> v + (i === 0 ? capexCruc : 0))
+  const efc_inv = uan.map((_, i) => -(capexMantA[i] + capexAnio[i]))
+  // Flujo de Financiación = Desembolsos de crédito nuevo − Servicio de la deuda consolidada
+  const efc_fin = servDeuda.map((sd, i) => desembolsos[i] - sd)
   // Flujo Neto y Caja Acumulada
   const efc_neto = uan.map((_, i) => efc_op[i] + efc_inv[i] + efc_fin[i])
-  let caja = 0
+  // Caja acumulada = caja y bancos del último cierre real (b-caja) + flujos netos proyectados
+  const cajaIni = numOr(get, 'b-caja', 0)
+  let caja = cajaIni
   const efc_acum = efc_neto.map(v => { caja += v; return caja })
-  const efc = { op: efc_op, inv: efc_inv, fin: efc_fin, neto: efc_neto, acum: efc_acum }
+  const efc = { op: efc_op, inv: efc_inv, fin: efc_fin, neto: efc_neto, acum: efc_acum,
+                dkt: dktA, capexMant: capexMantA, capex: capexAnio, desembolsos, cajaIni }
 
-  // Ratios
-  const dscr = cfads.map((c,i)=>servDeuda[i]>0?+(c/servDeuda[i]).toFixed(3):null)
-  const icr  = ebitda.map((e,i)=>intereses[i]>0?+(e/intereses[i]).toFixed(3):null)
+  // Ratios (el año 1 compara la caja de los meses con deuda contra el servicio de esos meses)
+  const dscr = cfads.map((c,i)=>servDeuda[i]>0?+(c*fAnio[i]/servDeuda[i]).toFixed(3):null)
+  const icr  = ebitda.map((e,i)=>intereses[i]>0?+(e*fAnio[i]/intereses[i]).toFixed(3):null)
   const mEbitda = ebitda.map((e,i)=>ingresos[i]>0?+(e/ingresos[i]).toFixed(3):0)
   // Cobertura EBITDA / Servicio de la deuda consolidado (antes de impuestos, capex y ΔKT)
-  const cobEbitda = ebitda.map((e,i)=>servDeuda[i]>0?+(e/servDeuda[i]).toFixed(3):null)
-  // Deuda financiera total al cierre / EBITDA del año
-  const deudaEbitda = saldoDeuda.map((d,i)=>ebitda[i]>0?+(d/ebitda[i]).toFixed(3):null)
+  const cobEbitda = ebitda.map((e,i)=>servDeuda[i]>0?+(e*fAnio[i]/servDeuda[i]).toFixed(3):null)
+  // Deuda financiera máxima del año (tras desembolsos) / EBITDA del año. Usar el saldo al cierre
+  // subestima el apalancamiento de créditos que se pagan dentro del año.
+  const deudaBrutaEbitda = saldoPico.map((d,i)=>ebitda[i]>0 && d>0?+(d/ebitda[i]).toFixed(3):(d>0?null:0))
+  // Deuda financiera NETA al cierre (deuda − caja proyectada) / EBITDA: indicador de apalancamiento
+  // estándar de bancos y fondos. Si la caja proyectada es negativa, el faltante suma a la deuda.
+  const deudaNeta   = saldoDeuda.map((d,i)=> d - efc_acum[i])
+  const deudaEbitda = deudaNeta.map((d,i)=> ebitda[i]>0 ? +(Math.max(d,0)/ebitda[i]).toFixed(3) : (d>0?null:0))
 
   // Balance
   let pat = parseFloat(get('b-pat'))||0
   const activos=[], pasivos=[], patrimonio=[]
-  let sd = deudaInicial
   for(let i=0;i<n;i++){
-    sd=Math.max(0,sd-capital[i]); pat+=uan[i]
+    const sd = saldoDeuda[i]; pat+=uan[i]
     pasivos.push(sd); patrimonio.push(Math.max(pat,0))
     activos.push(Math.max(pat,0)+sd)
   }
@@ -247,8 +420,8 @@ function calcEngine(get){
       if(sdN <= 0) return
       const sdU  = sdN / monto, intU = interesesNuevo[i] / monto
       const tEff = uai[i] > 0 ? isr : 0
-      const num  = cfads[i] - 1.3*servDeudaExist[i] - tEff*intU*monto
-      const den  = 1.3*sdU - tEff*intU
+      const num  = cfads[i]*fAnio[i] - 1.3*servDeudaExist[i] - tEff*intU*monto*fAnio[i]
+      const den  = 1.3*sdU - tEff*intU*fAnio[i]
       mMax = Math.min(mMax, num <= 0 || den <= 0 ? 0 : num/den)
     })
     montoMax = isFinite(mMax) ? mMax : 0
@@ -260,7 +433,8 @@ function calcEngine(get){
   // · OPEX se trata como fijo en el corto plazo: no baja con los ingresos y sube el % del choque.
   // · Tasa: +bps sobre el saldo promedio de TODA la deuda (supuesto conservador: tasa variable).
   // · Se mide sobre CFADS estresado (EBITDA − impuesto − capex mant. − ΔKT), igual que el DSCR base.
-  const saldoProm = saldoDeuda.map((d,i)=>((i===0?deudaInicial:saldoDeuda[i-1]) + d)/2)
+  // Saldo promedio mensual de toda la deuda en el año (el choque de tasa se aplica sobre él)
+  const saldoProm = AA.saldoProm
   function cfadsStress(i, {sI=0, sMBpp=0, sBps=0, sOp=0, costoExtra=0}={}){
     const ingS  = ingresos[i]*(1+sI)
     const mb    = ingresos[i]>0 ? (ingresos[i]-costos[i])/ingresos[i] : 0
@@ -268,7 +442,7 @@ function calcEngine(get){
     const ebS   = ingS - costS - opex[i]*(1+sOp)
     const intS  = intereses[i] + saldoProm[i]*sBps
     const uaiS  = ebS - depreciacion[i] - intS
-    const cfS   = ebS - (uaiS>0?uaiS*isr:0) - capexMant - dkt
+    const cfS   = (ebS - (uaiS>0?uaiS*isr:0) - capexMantA[i] - dktA[i]) * fAnio[i]
     return { cfS, sdS: intS + capital[i] }
   }
   function stressDscr(sI,sMBpp,sBps,sOp){
@@ -280,16 +454,17 @@ function calcEngine(get){
   }
 
   // ── LLCR (Loan Life Coverage Ratio) ──
-  // LLCR = VPN(CFADS desde el año i hasta el último año con deuda) / saldo de deuda al inicio del año i
+  // LLCR = VPN(CFADS disponible desde el año i hasta el último año con amortización) / saldo de la
+  // deuda que amortiza al inicio del año i. Las líneas revolventes y la deuda subordinada no se
+  // repagan en el horizonte: no entran en el saldo, y sus intereses se descuentan del CFADS.
   const wacc = tasa_na  // usar tasa del crédito como tasa descuento
+  const lastAmortYear = AM.capital.reduce((last,v,i)=>v>0?i:last, -1)
   const llcr = cfads.map((_, i) => {
-    // Saldo de deuda consolidada al inicio del año i
-    const pagado = capital.slice(0,i).reduce((a,b)=>a+b,0)
-    const saldoRestante = Math.max(0, deudaInicial - pagado)
-    if(saldoRestante <= 0 || i > lastDebtYear) return null
+    const saldoRestante = i===0 ? AM.saldoPico[0] : AM.saldoFin[i-1] + Math.max(AM.saldoPico[i]-AM.saldoFin[i-1],0)
+    if(saldoRestante <= 0 || i > lastAmortYear) return null
     let npv = 0
-    for(let j=i; j<=lastDebtYear; j++){
-      npv += cfads[j] / Math.pow(1+wacc, j-i+1)
+    for(let j=i; j<=lastAmortYear; j++){
+      npv += (cfads[j] - AR.intereses[j])*fAnio[j] / Math.pow(1+wacc, j-i+1)
     }
     return +(npv/saldoRestante).toFixed(3)
   })
@@ -309,7 +484,8 @@ function calcEngine(get){
 
   // ── STRESS TRM (+20%, +40% devaluación) ──
   // Asume que 30% del costo de ventas es en USD (típico logística/manufactura)
-  const pctCostoUSD = 0.30
+  // % del costo de ventas en moneda extranjera (paso 5); 30% por defecto
+  const pctCostoUSD = Math.min(Math.max(numOr(get, 's-pct-usd', 30), 0), 100)/100
   function stressTRM(devalPct){
     return ingresos.map((_,i) => {
       if(servDeuda[i]<=0) return null
@@ -345,7 +521,7 @@ function calcEngine(get){
   const scoreDetail = [
     { criterio:'DSCR consolidado mínimo', valor:x(dscrMin), umbral:`≥ ${U.dscr.toFixed(2)}x (sector)`, max:30,
       pts: dscrMin>=U.dscr+0.25?30 : dscrMin>=U.dscr?22 : dscrMin>=1.0?10 : 0 },
-    { criterio:'Deuda financiera / EBITDA máx.', valor:x(levMax), umbral:`≤ ${U.lev.toFixed(1)}x (sector)`, max:20,
+    { criterio:'Deuda financiera neta / EBITDA máx.', valor:x(levMax), umbral:`≤ ${U.lev.toFixed(1)}x (sector)`, max:20,
       pts: levMax===null?20 : levMax<=U.lev*0.67?20 : levMax<=U.lev?14 : levMax<=U.lev+1.5?6 : 0 },
     { criterio:'DSCR en estrés moderado', valor:x(strMin), umbral:'≥ 1.10x', max:15,
       pts: strMin===null?15 : strMin>=1.10?15 : strMin>=1.0?8 : 0 },
@@ -365,13 +541,17 @@ function calcEngine(get){
   if(dscrMin < 1.0) knockouts.push('DSCR consolidado menor a 1.0x: la caja operativa no cubre la deuda')
   if(patHist < 0)   knockouts.push('Patrimonio histórico negativo')
   const topeCondicionado = dscrMin < U.dscr || (levMax!==null && levMax > U.lev + 1.5)
-  let verdict = score>=75?'✅ APROBABLE':score>=55?'⚠️ CONDICIONADO':'❌ NO VIABLE'
-  if(knockouts.length){ verdict='❌ NO VIABLE'; score=Math.min(score,54) }
-  else if(topeCondicionado && score>=75){ verdict='⚠️ CONDICIONADO'; score=74 }
+  // Bandas: 75–100 aprobable · 55–74 condicionado · 35–54 alto riesgo · 0–34 no viable
+  const banda = sc => sc>=75?'✅ APROBABLE':sc>=55?'⚠️ CONDICIONADO':sc>=35?'🔴 ALTO RIESGO':'❌ NO VIABLE'
+  let verdict = banda(score)
+  if(knockouts.length){ score=Math.min(score,34); verdict='❌ NO VIABLE' }
+  let topado = false
+  if(!knockouts.length && topeCondicionado && score>=75){ verdict='⚠️ CONDICIONADO'; score=74; topado = true }
 
   // ══ ALERTAS DEL ANALISTA — supuestos que se alejan del histórico ══
   const alertas = [...knockouts]
-  if(!knockouts.length && topeCondicionado) alertas.push(`DSCR o apalancamiento fuera del umbral del sector (${sector}): veredicto limitado a CONDICIONADO`)
+  if(topado) alertas.push(`DSCR o apalancamiento fuera del umbral del sector (${sector}): veredicto limitado a CONDICIONADO`)
+  else if(!knockouts.length && topeCondicionado) alertas.push(`DSCR o apalancamiento fuera del umbral del sector (${sector})`)
   const H = getHistorico(get)
   if(H){
     const mEbMaxProj = Math.max(...mEbitda.slice(0,5))
@@ -382,11 +562,26 @@ function calcEngine(get){
       alertas.push(`Crecimiento proyectado de ingresos (${pc(gProj)} anual) supera el histórico (${pc(H.cagr)}) en más de 5 pp`)
   }
   if(mEbProm > U.mEb[1]) alertas.push(`Margen EBITDA promedio (${pc(mEbProm)}) por encima del rango típico del sector (${pc(U.mEb[0])}–${pc(U.mEb[1])})`)
-  if(dkt===0 && capexMant===0) alertas.push('Capex de mantenimiento y ΔKT en cero: el CFADS puede estar sobrestimado')
+  if(dktA.every(v=>v===0) && capexMantA.every(v=>v===0)) alertas.push('Capex de mantenimiento y ΔKT en cero: el CFADS puede estar sobrestimado')
+  // Deuda que el modelo supone renovada o sin servicio: el resultado depende de esa renovación
+  const saldoRenov = [ {tipo:tipoCred, monto}, ...tramos.map(t=>({tipo:t.tipo, monto:parseFloat(t.monto)||0})),
+    ...deudaRows.map(r=>({tipo:r.tipo, monto:parseFloat(r.saldo)||0})) ]
+    .filter(d => d.tipo==='revolvente' || d.tipo==='sin_servicio').reduce((s,d)=>s+d.monto, 0)
+  const saldoTot = monto + montoTramos + saldoVigente
+  if(saldoRenov > 0 && saldoTot > 0)
+    alertas.push(`${pc(saldoRenov/saldoTot)} de la deuda es revolvente o sin servicio: el modelo supone que se renueva (solo paga intereses) — condicionar a la renovación de esas líneas`)
   if(rc===null) alertas.push('Sin activo/pasivo corriente: la liquidez no se pudo evaluar')
+  // Prueba ácida (si se informó el inventario)
+  const bInv = parseFloat(get('b-inv'))||0
+  if(bInv > 0 && bPC > 0 && (bAC - bInv)/bPC < 0.7)
+    alertas.push(`Prueba ácida de ${((bAC-bInv)/bPC).toFixed(2)}x (< 0.70x): la liquidez depende de vender el inventario`)
+  // Caja proyectada negativa = necesidad de financiamiento no cubierta
+  const iNeg = efc_acum.findIndex(v => v < 0)
+  if(iNeg >= 0) alertas.push(`La caja proyectada es negativa desde ${anioIni+iNeg} (mínimo ${(Math.min(...efc_acum)/1e6).toFixed(2)}M): falta financiamiento o hay que ajustar capital de trabajo / Capex`)
+  if(get('b-caja')===undefined || String(get('b-caja')).trim()==='')
+    alertas.push('Sin caja inicial (paso 3): la deuda neta y la caja proyectada no incluyen el efectivo actual')
 
   // Años de proyección: desde el año del primer desembolso (o el año actual)
-  const anioIni = parseInt(String(get('c-fecha')||'').slice(0,4)) || new Date().getFullYear()
   const years = Array.from({length:n},(_,i)=>String(anioIni+i))
   const ub = ingresos.map((v,i)=>v-costos[i])
 
@@ -396,19 +591,22 @@ function calcEngine(get){
     ingresos, costos, opex, ebitda, depreciacion,
     intereses, capital, servDeuda, cfads,
     interesesNuevo, capitalNuevo, servDeudaNuevo, servDeudaExist, saldoDeuda,
-    deudaExistente: ex.saldoIni,
-    dscr, icr, mEbitda, dPat, cobEbitda, deudaEbitda,
+    deudaExistente: saldoVigente, saldoPico, desembolsos, factorAnio: fAnio,
+    capexAnio, dktAnual: dktA, capexMantAnual: capexMantA, ppeExistente: CX.ppeExistente,
+    tramos, montoTramos,
+    dscr, icr, mEbitda, dPat, cobEbitda, deudaEbitda, deudaBrutaEbitda, deudaNeta, cajaIni,
     activos, pasivos, patrimonio, uan,
     llcr, breakeven,
     score, verdict, dscrMin,
     efc,
     montoMax, cfadsMin,
     deficit: montoMax - monto,
-    params: {monto, tasa_na, tasa: tasa_na, plazo, gracia, isr, moneda: get('f-moneda')||'COP'},
+    params: {monto, tasa_na, tasa: tasa_na, plazo, gracia, isr, tipo: tipoCred, montoTotal: monto + montoTramos,
+             pctCostoUSD, mesDesembolso: mesIni, moneda: get('f-moneda')||'COP'},
     moneda: get('f-moneda')||'COP',
     // ── Alias con los nombres que usa el visor (modelo_financiero.html) ──
     cv: costos, ga: opex, dep: depreciacion, ub, ebit, uai, oi: otrosIng,
-    gfVig: ex.intereses,          // intereses de la deuda existente (tabla + valor anual)
+    gfVig: AV.intereses.map((v,i)=>v+AT.intereses[i]+gfVig[i]),  // intereses de deuda distinta al crédito solicitado
     intNew: interesesNuevo,       // intereses del crédito solicitado
     capPago: capital, saldoFin: saldoDeuda, isr_pago: isr_pago_wiz,
     mEb: mEbitda,

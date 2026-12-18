@@ -670,10 +670,16 @@ function applyInputsToP(inp){
   }
 
   // Growth projections from step 5
+  // Años sin dato toman el valor del último año con dato (misma regla que motor.js)
+  const tiene = k => inp[k] !== undefined && inp[k] !== null && String(inp[k]).trim() !== '';
+  const last = {ing:null, mb:null, opex:null};
   for(let i=0;i<10;i++){
-    if(inp[`s-ing-${i}`]  !== undefined) P.p_crecIng[i] = n(inp[`s-ing-${i}`]);
-    if(inp[`s-mb-${i}`]   !== undefined) P.p_mb[i]      = n(inp[`s-mb-${i}`]);
-    if(inp[`s-opex-${i}`] !== undefined) P.p_gaAdm[i]   = n(inp[`s-opex-${i}`]);
+    if(tiene(`s-ing-${i}`))  last.ing  = n(inp[`s-ing-${i}`]);
+    if(tiene(`s-mb-${i}`))   last.mb   = n(inp[`s-mb-${i}`]);
+    if(tiene(`s-opex-${i}`)) last.opex = n(inp[`s-opex-${i}`]);
+    if(last.ing  !== null) P.p_crecIng[i] = last.ing;
+    if(last.mb   !== null) P.p_mb[i]      = last.mb;
+    if(last.opex !== null) P.p_gaAdm[i]   = last.opex;
   }
   // Convert growth rates into absolute p_ing values for modelo_financiero calcModel
   // modelo_financiero.calcModel reads P.p_ing[i] (absolute), not P.p_crecIng[i]
@@ -1029,8 +1035,8 @@ function renderStress(){
     {k:'base',    n:'📊 Caso Base',        c:'ok',    bg:'rgba(16,185,129,.06)',  d:'Sin shocks aplicados'},
     {k:'moderate',n:'⚠️ Downside Mod.',   c:'warn',  bg:'rgba(245,158,11,.06)',  d:'−10% Ing · −5pp MB · +200bps · +10% OPEX'},
     {k:'severe',  n:'🔴 Downside Sev.',   c:'danger',bg:'rgba(239,68,68,.06)',   d:'−20% Ing · −10pp MB · +400bps · +20% OPEX'},
-    {k:'trm20',   n:'💱 TRM +20%',        c:'warn',  bg:'rgba(245,158,11,.04)',  d:'Devaluación COP/USD +20% (30% costos USD)'},
-    {k:'trm40',   n:'💱 TRM +40%',        c:'danger',bg:'rgba(239,68,68,.04)',   d:'Devaluación COP/USD +40% — crisis cambiaria'},
+    {k:'trm20',   n:'💱 Devaluación +20%', c:'warn',  bg:'rgba(245,158,11,.04)',  d:`${moneda}/USD +20% (${Math.round(((R.params&&R.params.pctCostoUSD)??0.3)*100)}% costos en divisa)`},
+    {k:'trm40',   n:'💱 Devaluación +40%', c:'danger',bg:'rgba(239,68,68,.04)',   d:`${moneda}/USD +40% — crisis cambiaria`},
   ];
 
   document.getElementById('st-detail').innerHTML = scens.map(s=>
