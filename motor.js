@@ -363,8 +363,9 @@ function calcEngine(get){
   const capexCruc = !hayCapexTabla && ppeTot > 0 && ppeVida > 0 ? ppeTot / Math.min(ppeVida, n) : 0
   const capexAnio = CX.inversion.map((v,i)=> v + (i === 0 ? capexCruc : 0))
   const efc_inv = uan.map((_, i) => -(capexMantA[i] + capexAnio[i]))
-  // Flujo de Financiación = Desembolsos de crédito nuevo − Servicio de la deuda consolidada
-  const efc_fin = servDeuda.map((sd, i) => desembolsos[i] - sd)
+  // Flujo de Financiación = Desembolsos de crédito nuevo − Amortización de capital.
+  // Los intereses ya restan en la utilidad neta (flujo operativo): no se vuelven a restar aquí.
+  const efc_fin = capital.map((c, i) => desembolsos[i] - c)
   // Flujo Neto y Caja Acumulada
   const efc_neto = uan.map((_, i) => efc_op[i] + efc_inv[i] + efc_fin[i])
   // Caja acumulada = caja y bancos del último cierre real (b-caja) + flujos netos proyectados
