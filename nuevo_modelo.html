@@ -557,7 +557,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
             <div style="font-size:10px;color:var(--text3);margin-bottom:8px;letter-spacing:.06em;text-transform:uppercase">PASIVOS & PATRIMONIO</div>
             <div class="form-group" style="margin-bottom:8px"><label class="form-label">Pasivo Corriente</label><input class="form-input" id="b-pc" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
             <div class="form-group" style="margin-bottom:8px"><label class="form-label">Pasivo No Corriente</label><input class="form-input" id="b-pnc" type="number" placeholder="0" style="font-size:12px" oninput="calcBalance()"></div>
-            <div class="form-group"><label class="form-label">Patrimonio</label><input class="form-input" id="b-pat" type="number" placeholder="0" style="font-size:12px;color:var(--ok)" readonly></div>
+            <div class="form-group"><label class="form-label">Patrimonio</label><input class="form-input" id="b-pat" type="number" placeholder="0" style="font-size:12px;color:var(--ok)" oninput="this.dataset.manual = this.value!=='' ? '1' : ''"><div class="form-note">Escríbelo tal como aparece en el balance: se usa para verificar que el balance cuadre. Si lo dejas vacío se calcula como Activos − Pasivos.</div></div>
           </div>
         </div>
       </div>
@@ -758,7 +758,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans);min-hei
           <div class="form-group">
             <label class="form-label">Impuesto sobre utilidades (%)</label>
             <div class="form-input-wrap">
-              <input class="form-input" id="c-isr" type="number" value="33" step="1">
+              <input class="form-input" id="c-isr" type="number" value="35" step="1">
               <span class="form-input-unit">%</span>
             </div>
           </div>
@@ -1042,7 +1042,7 @@ function exportPDF(){
     </div>
   </div>
 
-  <div class="sec-hdr">MÉTRICAS CLAVE DE VIABILIDAD (2026–2030)</div>
+  <div class="sec-hdr">MÉTRICAS CLAVE DE VIABILIDAD (${R.years[0]}–${R.years[Math.min(4,R.years.length-1)]})</div>
   <table>
     <thead><tr><th>Métrica</th>${R.years.slice(0,5).map(y=>`<th>${y}</th>`).join('')}<th>Mín/Máx</th><th>Semáforo</th></tr></thead>
     <tbody>
@@ -1161,7 +1161,7 @@ function calcPL(){
     const dep  = parseFloat(document.getElementById(`pl-dep-${y}`).value)||0
     const oi   = parseFloat(document.getElementById(`pl-oi-${y}`)?.value)||0
     const gf   = parseFloat(document.getElementById(`pl-gf-${y}`).value)||0
-    const isr  = numOr(wizardGet, `pl-isr-${y}`, 33)/100
+    const isr  = numOr(wizardGet, `pl-isr-${y}`, 35)/100
     const ub   = ing - cv
     const ebitda = ub - go
     const uop    = ebitda - dep          // Utilidad Operativa = EBITDA - Dep
@@ -1192,6 +1192,10 @@ function validateBalanceAndNext(){
     goStep(4)
     return
   }
+  // Caja e inventarios forman parte del activo corriente
+  const caja = parseFloat(document.getElementById('b-caja')?.value)||0
+  const inv  = parseFloat(document.getElementById('b-inv')?.value)||0
+  if(caja + inv > ac * 1.001 && !confirm(`⚠️ Caja (${caja.toLocaleString('es-CO')}) + Inventarios (${inv.toLocaleString('es-CO')}) superan el Activo Corriente (${ac.toLocaleString('es-CO')}).\n\n¿Deseas continuar de todas formas?`)) return
 
   // Check: |Activos - (Pasivos + Patrimonio)| / Activos < 1%
   const diferencia = Math.abs(totalActivos - totalFuentes)
@@ -1224,7 +1228,9 @@ function calcBalance(){
   const ta  = ac + anc
   const pat = ta - pc - pnc
   document.getElementById('b-ta').value  = ta.toFixed(0)
-  document.getElementById('b-pat').value = pat.toFixed(0)
+  // El patrimonio que el analista escribe NO se sobrescribe: así la validación del balance tiene sentido
+  const patEl = document.getElementById('b-pat')
+  if(patEl.dataset.manual !== '1') patEl.value = (ac||anc||pc||pnc) ? pat.toFixed(0) : ''
 }
 
 // ── EXCEL UPLOAD — Auto-fill real ──
@@ -1246,11 +1252,16 @@ function handleExcelUpload(input){
         rowIdxs.reduce((s,r)=>s+(typeof raw[r]?.[col]==='number'?Math.abs(raw[r][col]):0),0)
 
       // Helper: find first row index matching any keyword in column 1
-      const findRowIdx = (raw, keywords) => {
-        for(let r=0;r<raw.length;r++){
-          const lbl = String(raw[r]?.[1]||'').toUpperCase().trim()
-          if(keywords.some(k=>lbl.includes(k.toUpperCase()))) return r
-        }
+      // Busca primero una etiqueta IGUAL a alguna palabra clave y, si no hay, una que la contenga.
+      // `from` permite buscar solo después de una fila (p. ej. el P&L debajo del balance en la misma hoja).
+      // La etiqueta puede estar en la columna A o B.
+      const norm = v => String(v||'').toUpperCase().replace(/\s+/g,' ').trim()
+      const esTexto = v => typeof v === 'string' && v.trim() !== '' && isNaN(Number(v))
+      const lblOf = (raw, r) => esTexto(raw[r]?.[1]) ? norm(raw[r][1]) : esTexto(raw[r]?.[0]) ? norm(raw[r][0]) : ''
+      const findRowIdx = (raw, keywords, from=0) => {
+        const ks = keywords.map(k=>k.toUpperCase())
+        for(let r=from;r<raw.length;r++){ if(ks.includes(lblOf(raw,r))) return r }
+        for(let r=from;r<raw.length;r++){ const l=lblOf(raw,r); if(l && ks.some(k=>l.includes(k))) return r }
         return -1
       }
 
@@ -1274,13 +1285,19 @@ function handleExcelUpload(input){
         if(el) el.value = val>0 ? Math.round(val*FACT) : ''
       }
 
-      // ── Detect year columns ──
+      // ── Detect year columns (solo años REALES: se excluyen columnas proyectadas/estimadas) ──
       const getYearCols = (raw) => {
         for(let r=0;r<raw.length;r++){
           const yCols=[]
-          raw[r].forEach((v,i)=>{
-            const n = parseInt(v)
-            if(n>=2018&&n<=2035) yCols.push(i)
+          ;(raw[r]||[]).forEach((v,i)=>{
+            const t = String(v??'').trim()
+            const n = parseInt(t)
+            if(!(n>=2018&&n<=2035)) return
+            if(/^\d{4}\s*[EPF]$/i.test(t) || /PROY|ESTIM|PRESUP|FORECAST/i.test(t)) return   // 2026E, 2027P…
+            // Marcas "Proyectado/Estimado" en las filas de arriba o de abajo del encabezado
+            const marca = [-3,-2,-1,1,2].map(d=>String(raw[r+d]?.[i]??'')).join(' ')
+            if(/PROY|ESTIM|PRESUP|FORECAST|BUDGET/i.test(marca)) return
+            yCols.push(i)
           })
           if(yCols.length>=2) return {headerRowIdx:r, yearCols:yCols}
         }
@@ -1291,7 +1308,8 @@ function handleExcelUpload(input){
       const isDTTemplate = wb.SheetNames.some(n=>/instrucciones/i.test(n))
 
       // ══ P&L SHEET ══
-      const plName = wb.SheetNames.find(n=>/resultado|p.l|income|utilidad|ganancias/i.test(n))
+      const eeffName = wb.SheetNames.find(n=>/eeff\s*anual|estados?\s*financieros\s*anual/i.test(n)) || wb.SheetNames.find(n=>/^eeff|estados?\s*financieros/i.test(n))
+      const plName = wb.SheetNames.find(n=>/resultado|p.l|income|utilidad|ganancias/i.test(n)) || eeffName
       if(plName){
         const ws  = wb.Sheets[plName]
         const raw = XLSX.utils.sheet_to_json(ws,{header:1,defval:null})
@@ -1299,15 +1317,13 @@ function handleExcelUpload(input){
         const y3 = yearCols.slice(-3) // last 3 year columns
         FACT = unitFactor(raw)
 
-        // Detect currency
-        for(let r=0;r<Math.min(raw.length,5);r++){
-          const cell = String(raw[r]?.[1]||'')
-          if(/COP|PESOS/i.test(cell)){
-            document.getElementById('f-moneda').value='COP'
-            syncMonedaLabels()
-            break
-          }
-        }
+        // Detect currency (primeras filas de la hoja)
+        const headTxt = raw.slice(0,10).map(r=>(r||[]).join(' ')).join(' ').toUpperCase()
+        const MON = [[/QUETZAL|\bGTQ\b/,'GTQ'],[/PESOS? COLOMBIANOS?|\bCOP\b/,'COP'],[/PESOS? MEXICANOS?|\bMXN\b/,'MXN'],[/\bSOLES\b|\bPEN\b/,'PEN'],
+          [/PESOS? CHILENOS?|\bCLP\b/,'CLP'],[/PESOS? DOMINICANOS?|\bDOP\b/,'DOP'],[/LEMPIRA|\bHNL\b/,'HNL'],[/COL[OÓ]N|\bCRC\b/,'CRC'],
+          [/REAIS|REALES|\bBRL\b/,'BRL'],[/EUROS?\b|\bEUR\b/,'EUR'],[/D[OÓ]LAR|\bUSD\b/,'USD'],[/\bPESOS\b/,'COP']]
+        const mon = MON.find(([re])=>re.test(headTxt))
+        if(mon){ document.getElementById('f-moneda').value = mon[1]; syncMonedaLabels(); msg.push(`moneda ${mon[1]}`) }
 
         // Update year headers from column labels
         if(headerRowIdx>=0 && y3.length>=3){
@@ -1351,27 +1367,55 @@ function handleExcelUpload(input){
 
         } else if(y3.length>=3){
           // ── Generic Excel: search by keywords ──
-          const rIng = findRowIdx(raw,['INGRESOS DE ACTIVIDADES','INGRESOS NETOS','VENTAS NETAS','INGRESOS ORDINARIOS'])
-          const rCV  = findRowIdx(raw,['GASTOS DE OPERACIÓN DIRECTOS','COSTO DE VENTAS','COSTOS DIRECTOS','OPERACIÓN DIRECTOS'])
-          const rGA  = findRowIdx(raw,['GASTOS DE ADMINISTRACIÓN','GASTOS ADMIN','GASTOS OPERATIVOS'])
-          const rDep = findRowIdx(raw,['DEPRECIACIONES','DEPRECIACIÓN'])
-          const rGF  = findRowIdx(raw,['COSTOS FINANCIEROS','GASTOS FINANCIEROS','INTERESES'])
-          const rISR = findRowIdx(raw,['IMPUESTO DE RENTA','IMPUESTOS,','IMPUESTO CORRIENTE'])
+          const rIng = findRowIdx(raw,['INGRESOS DE ACTIVIDADES ORDINARIAS','INGRESOS DE ACTIVIDADES','INGRESOS NETOS','VENTAS NETAS',
+            'VENTAS Y SERVICIOS NETOS','INGRESOS OPERACIONALES','INGRESOS ORDINARIOS','TOTAL INGRESOS','INGRESOS'])
+          const desde = Math.max(rIng, 0)      // el resto del P&L se busca DEBAJO de los ingresos
+          const rCV  = findRowIdx(raw,['COSTO DE VENTAS','COSTOS DE VENTAS','COSTO DE VENTA','GASTOS DE OPERACIÓN DIRECTOS','COSTOS DIRECTOS','OPERACIÓN DIRECTOS'], desde)
+          const rAdm = findRowIdx(raw,['GASTOS DE ADMINISTRACIÓN','GASTOS DE ADMINISTRACION','GASTOS ADMINISTRATIVOS','GASTOS ADMIN'], desde)
+          const rVen = findRowIdx(raw,['GASTOS DE VENTAS','GASTOS DE VENTA','GASTOS DE DISTRIBUCIÓN'], desde)
+          const rOpT = findRowIdx(raw,['GASTOS DE OPERACIÓN','GASTOS DE OPERACION','GASTOS OPERACIONALES','GASTOS OPERATIVOS','TOTAL GASTOS OPERATIVOS'], desde)
+          const rDep = findRowIdx(raw,['DEPRECIACIONES Y AMORTIZACIONES','DEPRECIACIONES','DEPRECIACIÓN','DEPRECIACION'], desde)
+          const rGF  = findRowIdx(raw,['GASTOS FINANCIEROS','COSTOS FINANCIEROS','INTERESES'], desde)
+          const rOI  = findRowIdx(raw,['OTROS INGRESOS'], desde)
+          const rISR = findRowIdx(raw,['IMPUESTO SOBRE LA RENTA (CORRIENTE)','IMPUESTO SOBRE LA RENTA','IMPUESTO DE RENTA','IMPUESTO CORRIENTE','IMPUESTOS,'], desde)
+          // Gastos operativos: administración + ventas si vienen separados; si no, el total.
+          const usaTotal = rAdm < 0 || rVen < 0
+          // Bloque de gastos operativos: desde su primera fila hasta la siguiente fila de "UTILIDAD…" /
+          // "RESULTADO…". Si la depreciación o los gastos financieros están DENTRO de ese bloque (hay
+          // estados financieros que los agrupan así), se restan: el formulario pide gastos operativos
+          // SIN depreciación ni intereses, para que Utilidad bruta − Gastos operativos = EBITDA.
+          const iniOp = usaTotal ? rOpT : Math.min(rAdm, rVen)
+          let finOp = -1
+          if(iniOp >= 0) for(let r=iniOp+1;r<raw.length;r++){ if(/^(UTILIDAD|RESULTADO|P[EÉ]RDIDA|EBIT)/.test(lblOf(raw,r))){ finOp=r; break } }
+          const dentro = r => r >= 0 && iniOp >= 0 && r > iniOp && (finOp < 0 || r < finOp)
+          const depDentro = dentro(rDep), gfDentro = dentro(rGF)
           for(let i=0;i<3;i++){
             const c=y3[i], yi=i+1
-            if(rIng>=0) setK(`pl-ing-${yi}`, getN(raw,rIng,c))
-            if(rCV>=0)  setK(`pl-cv-${yi}`,  getN(raw,rCV,c))
-            if(rGA>=0)  setK(`pl-go-${yi}`,  getN(raw,rGA,c))
-            if(rDep>=0) setK(`pl-dep-${yi}`, getN(raw,rDep,c))
-            if(rGF>=0)  setK(`pl-gf-${yi}`,  getN(raw,rGF,c))
+            const ing = rIng>=0 ? getN(raw,rIng,c) : 0, cv = rCV>=0 ? getN(raw,rCV,c) : 0
+            const dep = rDep>=0 ? getN(raw,rDep,c) : 0, gf = rGF>=0 ? getN(raw,rGF,c) : 0
+            let go = usaTotal ? (rOpT>=0 ? getN(raw,rOpT,c) : (rAdm>=0 ? getN(raw,rAdm,c) : 0) + (rVen>=0 ? getN(raw,rVen,c) : 0))
+                              : getN(raw,rAdm,c) + getN(raw,rVen,c)
+            if(depDentro) go -= dep
+            if(gfDentro)  go -= gf
+            go = Math.max(go, 0)
+            if(rIng>=0) setK(`pl-ing-${yi}`, ing)
+            if(rCV>=0)  setK(`pl-cv-${yi}`,  cv)
+            if(go>0)    setK(`pl-go-${yi}`,  go)
+            if(rDep>=0) setK(`pl-dep-${yi}`, dep)
+            if(rGF>=0)  setK(`pl-gf-${yi}`,  gf)
+            if(rOI>=0)  setK(`pl-oi-${yi}`,  getN(raw,rOI,c))
+            const isr = rISR>=0 ? getN(raw,rISR,c) : 0
+            const uai = ing - cv - go - dep - gf + (rOI>=0 ? getN(raw,rOI,c) : 0)
+            if(isr>0 && uai>0) document.getElementById(`pl-isr-${yi}`).value = Math.round(isr/uai*100)
           }
+          if(depDentro || gfDentro) msg.push(`${[depDentro&&'depreciación',gfDentro&&'gastos financieros'].filter(Boolean).join(' y ')} restados de los gastos operativos`)
           msg.push(`✅ P&L cargado desde "${plName}" (cifras en ${unitName(FACT)})`)
         }
         calcPL()
       }
 
       // ══ BALANCE SHEET ══
-      const balName = wb.SheetNames.find(n=>/balance|situacion|posicion/i.test(n))
+      const balName = wb.SheetNames.find(n=>/balance|situacion|posicion/i.test(n)) || eeffName
       if(balName){
         const ws  = wb.Sheets[balName]
         const raw = XLSX.utils.sheet_to_json(ws,{header:1,defval:null})
@@ -1403,14 +1447,20 @@ function handleExcelUpload(input){
           // Generic: find by keywords
           const findR=(kws)=>findRowIdx(raw,kws)
           const getV =(r)=>r>=0&&raw[r]?.[lastCol]!=null?Math.abs(Number(raw[r][lastCol])||0):0
-          const rAC  = findR(['ACTIVOS CORRIENTES','ACTIVO CORRIENTE','TOTAL ACTIVO CORRIENTE'])
-          const rANC = findR(['ACTIVOS NO CORRIENTES','ACTIVO NO CORRIENTE','TOTAL ACTIVO NO CORRIENTE'])
-          const rPC  = findR(['PASIVOS CORRIENTES','PASIVO CORRIENTE','TOTAL PASIVO CORRIENTE'])
-          const rPNC = findR(['PASIVOS NO CORRIENTES','PASIVO NO CORRIENTE','TOTAL PASIVO NO CORRIENTE'])
+          const rAC  = findR(['TOTAL ACTIVO CORRIENTE','TOTAL ACTIVOS CORRIENTES','ACTIVOS CORRIENTES','ACTIVO CORRIENTE'])
+          const rANC = findR(['TOTAL ACTIVO NO CORRIENTE','TOTAL ACTIVOS NO CORRIENTES','ACTIVOS NO CORRIENTES','ACTIVO NO CORRIENTE'])
+          const rPC  = findR(['TOTAL PASIVO CORRIENTE','TOTAL PASIVOS CORRIENTES','PASIVOS CORRIENTES','PASIVO CORRIENTE'])
+          const rPNC = findR(['TOTAL PASIVO NO CORRIENTE','TOTAL PASIVOS NO CORRIENTES','PASIVOS NO CORRIENTES','PASIVO NO CORRIENTE'])
+          const rCaja= findR(['CAJA Y BANCOS','EFECTIVO Y EQUIVALENTES DE EFECTIVO','EFECTIVO Y EQUIVALENTES','EFECTIVO','DISPONIBLE'])
+          const rInv = findR(['INVENTARIOS','INVENTARIO'])
+          const rPat = findR(['TOTAL PATRIMONIO','PATRIMONIO NETO','PATRIMONIO'])
           setB('b-ac',  getV(rAC))
           setB('b-anc', getV(rANC))
           setB('b-pc',  getV(rPC))
           setB('b-pnc', getV(rPNC))
+          if(rCaja>=0) setB('b-caja', getV(rCaja))
+          if(rInv>=0)  setB('b-inv',  getV(rInv))
+          if(rPat>=0){ setB('b-pat', getV(rPat)); const pe=document.getElementById('b-pat'); if(pe && pe.value) pe.dataset.manual='1' }
           msg.push(`Balance cargado desde "${balName}"`)
         }
         calcBalance()
@@ -1935,7 +1985,7 @@ function renderTablaM(R){
   if(!head||!body) return
   const mon = document.getElementById('f-moneda')?.value||'COP'
   const f = v => '$'+(v/1e6).toFixed(2)+'M'
-  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
+  const rows = buildMonthlyTable(R.params.montoPrincipal ?? R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
   head.innerHTML = '<th>Mes</th><th>Saldo Inicial</th><th>Interés</th><th>Capital</th><th>Cuota Total</th><th>Saldo Final</th>'
   body.innerHTML = rows.map(r=>`
     <tr>
@@ -2141,7 +2191,7 @@ function exportarPDF(){
 function exportTablaExcel(){
   if(!calcResults) return
   const R = calcResults
-  const rows = buildMonthlyTable(R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
+  const rows = buildMonthlyTable(R.params.montoPrincipal ?? R.params.monto, R.params.tasa_na, R.params.plazo, R.params.gracia||0, R.params.tipo)
   const empresa = document.getElementById('f-empresa')?.value||'Cliente'
   const wb = XLSX.utils.book_new()
   const wsData = [
@@ -2359,7 +2409,8 @@ function collectInputs(){
     })
   }
   // Step 3 — Balance
-  ;['b-ac','b-anc','b-pc','b-pnc','b-caja','b-inv'].forEach(id=>{ inp[id]=gv(id) })
+  ;['b-ac','b-anc','b-pc','b-pnc','b-caja','b-inv','b-pat'].forEach(id=>{ inp[id]=gv(id) })
+  inp['_pat-manual'] = document.getElementById('b-pat')?.dataset.manual || ''
   // Step 4 — Credit
   ;['c-monto','c-tasa','c-plazo','c-gracia','c-fecha','c-tipo',
     'c-garantia','c-val-garantia','c-avalista'].forEach(id=>{ inp[id]=gv(id) })
@@ -2408,6 +2459,9 @@ function restoreInputs(inp){
     const el=document.getElementById(id)
     if(el && inp[id]) el.textContent=inp[id]
   })
+  // Patrimonio escrito por el analista: no se recalcula
+  const patEl = document.getElementById('b-pat')
+  if(patEl) patEl.dataset.manual = inp['_pat-manual'] === '1' ? '1' : ''
   // Recalculate displayed values
   calcPL()
   calcBalance()
@@ -2558,7 +2612,7 @@ function exportExcel(){
   addRow([])
 
   // Metrics table
-  addRow(...sectionHdr('MÉTRICAS CLAVE DE VIABILIDAD  (2026–2030)'))
+  addRow(...sectionHdr(`MÉTRICAS CLAVE DE VIABILIDAD  (${R.years[0]}–${R.years[Math.min(4,R.years.length-1)]})`))
   addRow(cell('MÉTRICA',true,8,WHITE,BG_LIGHT,'left'),...R.years.slice(0,5).map(y=>cell(y,true,8,ACCENT,BG_LIGHT,'center')),cell('MÍN/MÁX',true,8,WHITE,BG_LIGHT,'center'),cell('SEMÁFORO',true,8,WHITE,BG_LIGHT,'center'),cell('',false,8,WHITE,BG_LIGHT))
 
   const metrics=[
@@ -2604,9 +2658,13 @@ function exportExcel(){
 
   // Dictamen
   addRow(...sectionHdr('DICTAMEN DEL ANALISTA'))
-  const dictamen=`El modelo financiero proyectado muestra VIABILIDAD CREDITICIA con Score de ${R.score}/100. ` +
-    `El DSCR mínimo proyectado es ${R.dscrMin.toFixed(2)}x, ${R.dscrMin>=1.3?'superando':'por debajo de'} el umbral mínimo de 1.30x. ` +
-    `El EBITDA proyectado crece de forma ${R.ebitda[1]>R.ebitda[0]?'sostenida':'variable'} durante el horizonte del modelo. ` +
+  const umb = (R.umbrales && R.umbrales.dscr) || 1.3
+  const lectura = { '✅ APROBABLE':'muestra VIABILIDAD CREDITICIA', '⚠️ CONDICIONADO':'es VIABLE CON CONDICIONES',
+    '🔴 ALTO RIESGO':'muestra ALTO RIESGO y requiere reestructurar el financiamiento', '❌ NO VIABLE':'NO es viable con la estructura propuesta' }[R.verdict] || `obtiene el veredicto ${R.verdict}`
+  const dictamen=`El modelo financiero proyectado ${lectura} (score ${R.score}/100). ` +
+    `El DSCR mínimo proyectado es ${R.dscrMin.toFixed(2)}x, ${R.dscrMin>=umb?'superando el':'por debajo del'} mínimo del sector de ${umb.toFixed(2)}x. ` +
+    `El EBITDA proyectado ${R.ebitda.every((v,i)=>i===0||v>=R.ebitda[i-1])?'crece de forma sostenida':'presenta variaciones'} durante el horizonte del modelo. ` +
+    ((R.alertas||[]).length ? `Alertas: ${R.alertas.slice(0,3).join(' · ')}. ` : '') +
     `Analista: ${analista}  ·  ${fecha}  ·  dtmodels.com`
   addRow(cell(dictamen,false,9,'333333','FAFFFE','left',true),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'),cell('',false,9,WHITE,'FAFFFE'))
   addRow([])
@@ -2641,8 +2699,12 @@ function exportExcel(){
     {label:'(-) OPEX',vals:R.opex,fmt:'M'},
     {label:'EBITDA',vals:R.ebitda,fmt:'M',calc:true},
     {label:'  Margen EBITDA (%)',vals:R.mEbitda,fmt:'%'},
+    {label:'(-) Depreciación',vals:R.depreciacion,fmt:'M'},
+    {label:'(+) Otros ingresos',vals:R.oi||R.ingresos.map(()=>0),fmt:'M'},
     {label:'(-) Gastos Financieros',vals:R.intereses,fmt:'M'},
-    {label:'Utilidad Neta Estimada',vals:R.uan,fmt:'M',calc:true},
+    {label:'Utilidad antes de impuestos',vals:R.uai,fmt:'M',calc:true},
+    {label:'(-) Impuesto (con compensación de pérdidas)',vals:R.isr_pago,fmt:'M'},
+    {label:'Utilidad Neta',vals:R.uan,fmt:'M',calc:true},
     {label:'',blank:true},
     {label:'SERVICIO DE LA DEUDA',section:true},
     {label:'Intereses',vals:R.intereses,fmt:'M'},
@@ -2658,13 +2720,15 @@ function exportExcel(){
     {label:'DSCR consolidado (x)',vals:R.dscr,fmt:'x',dscr:true},
     ...(R.cobEbitda ? [{label:'EBITDA / Servicio Deuda (x)',vals:R.cobEbitda,fmt:'x'}] : []),
     {label:'ICR (x)',vals:R.icr,fmt:'x'},
-    ...(R.deudaEbitda ? [{label:'Deuda Financiera / EBITDA (x)',vals:R.deudaEbitda,fmt:'x'}] : []),
+    ...(R.deudaEbitda ? [{label:'Deuda Financiera Neta / EBITDA (x)',vals:R.deudaEbitda,fmt:'x'}] : []),
+    ...(R.efc ? [{label:'Caja al cierre',vals:R.efc.acum,fmt:'M'}] : []),
     {label:'',blank:true},
     {label:'BALANCE SIMPLIFICADO',section:true},
     {label:'Total Activos',vals:R.activos,fmt:'M'},
-    {label:'Total Pasivos (Deuda)',vals:R.pasivos,fmt:'M'},
+    {label:'Total Pasivos',vals:R.pasivos,fmt:'M'},
+    {label:'  · Deuda financiera',vals:R.saldoDeuda,fmt:'M'},
     {label:'Patrimonio',vals:R.patrimonio,fmt:'M',calc:true},
-    {label:'Deuda / Patrimonio (x)',vals:R.dPat,fmt:'x'},
+    {label:'Deuda financiera / Patrimonio (x)',vals:R.dPat,fmt:'x'},
   ]
 
   proj.forEach((p,pi)=>{

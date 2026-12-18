@@ -339,7 +339,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
       <div class="card"><div class="ct">Detalle DSCR por Año</div><div class="scols" id="st-detail"></div></div>
     </div>
     <div class="card">
-      <div class="ct">Capacidad Máxima de Endeudamiento (DSCR ≥ 1.30x)</div>
+      <div class="ct">Capacidad Máxima de Endeudamiento (DSCR ≥ mínimo del sector)</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:10px">
         <div><div class="kpi-l">CFADS Mínimo</div><div class="kpi-v c-b" id="cap-cf" style="font-size:1rem;margin-top:4px">—</div></div>
         <div><div class="kpi-l">Monto Máx. Financiable</div><div class="kpi-v c-w" id="cap-mm" style="font-size:1rem;margin-top:4px">—</div></div>
@@ -808,7 +808,7 @@ function renderDashboard(){
 
   document.getElementById('debt-warn').innerHTML = deficit>=0
     ?`<span style="color:var(--ok)">✅ Monto dentro de capacidad. Holgura: <strong>${M(deficit)}</strong></span>`
-    :`<span style="color:var(--warn)">⚠️ Monto excede capacidad DSCR≥1.30x. Máx. financiable: <strong>${M(montoMax)}</strong>. Déficit: <strong style="color:var(--danger)">${M(Math.abs(deficit))}</strong></span>`;
+    :`<span style="color:var(--warn)">⚠️ Monto excede capacidad DSCR≥${umbTxt()}. Máx. financiable: <strong>${M(montoMax)}</strong>. Déficit: <strong style="color:var(--danger)">${M(Math.abs(deficit))}</strong></span>`;
   document.getElementById('debt-warn').style.background = deficit>=0?'rgba(16,185,129,.06)':'rgba(245,158,11,.06)';
   document.getElementById('debt-warn').style.border = `1px solid ${deficit>=0?'rgba(16,185,129,.2)':'rgba(245,158,11,.2)'}`;
   document.getElementById('debt-warn').style.borderRadius = '5px';
@@ -937,6 +937,9 @@ function renderEEFF(){
     '</tbody>';
 }
 
+// Umbral DSCR del sector usado por el motor (capacidad y dictamen)
+function umbDscr(){ return (R && R.umbrales && R.umbrales.dscr) || 1.3 }
+const umbTxt = () => umbDscr().toFixed(2)+'x'
 // ── VIABILIDAD ──
 function renderViabilidad(){
   const years=R.years,n=R.n,moneda=R.moneda||P.moneda||'COP';
@@ -1059,7 +1062,7 @@ function renderStress(){
   document.getElementById('cap-hd').textContent = M(Math.abs(deficit));
   document.getElementById('cap-hd').style.color = deficit>=0?'var(--ok)':'var(--danger)';
   document.getElementById('cap-note').textContent = deficit>=0
-    ?`✅ Monto dentro de capacidad con DSCR≥1.30x. Holgura: ${M(deficit)}.`
+    ?`✅ Monto dentro de capacidad con DSCR≥${umbTxt()}. Holgura: ${M(deficit)}.`
     :`⚠️ Monto excede capacidad — reducir monto a ~${M(montoMax)} o extender plazo. Shocks: −10% ingresos, −5pp MB, +200bps, +10% OPEX.`;
 }
 
@@ -1132,7 +1135,7 @@ function renderPres(){
   document.getElementById('p-resumen').innerHTML =
     `<strong>${CLIENT}</strong> presenta un análisis de viabilidad crediticia en el sector de <strong>${P.sector}</strong>. 
     Monto solicitado: <strong>${M(params.monto)}</strong> | Tasa: <strong>${(params.tasa*100).toFixed(1)}% N.A.</strong> | Plazo: <strong>${params.plazo} meses</strong>${params.gracia>0?` | Gracia: <strong>${params.gracia} meses</strong>`:''}.
-    DSCR mínimo proyectado: <strong>${fX(dscrMin)}</strong> — ${dscrMin>=1.3?'<strong style="color:var(--ok)">supera el umbral mínimo de 1.30x</strong> requerido por la banca':'<strong style="color:var(--danger)">por debajo del umbral mínimo de 1.30x</strong> — se recomienda ajustar la estructura'}.
+    DSCR mínimo proyectado: <strong>${fX(dscrMin)}</strong> — ${dscrMin>=umbDscr()?`<strong style="color:var(--ok)">supera el mínimo del sector de ${umbTxt()}</strong>`:`<strong style="color:var(--danger)">por debajo del mínimo del sector de ${umbTxt()}</strong> — se recomienda ajustar la estructura`}.
     El EBITDA alcanza su pico en <strong>${years[pIdx]}</strong> con <strong>${M(ebitda[pIdx])}</strong> y margen del <strong>${(mEb[pIdx]*100).toFixed(0)}%</strong>.
     Score crediticio: <strong>${score}/100</strong> — ${verdict}.`;
 
@@ -1162,9 +1165,9 @@ function renderPres(){
     </div>`).join('');
 
   document.getElementById('p-recom').innerHTML =
-    `${score>=75?'✅':'⚠️'} Proyecto con score <strong>${score}/100</strong> — ${verdict}.<br>
+    `${score>=75?'✅':score>=55?'⚠️':score>=35?'🔴':'❌'} Proyecto con score <strong>${score}/100</strong> — ${verdict}.<br>
     DSCR mínimo: <strong>${fX(dscrMin)}</strong>.<br>
-    ${deficit<0?`⚠️ Ajustar monto a ~<strong>${M(montoMax)}</strong> para DSCR≥1.30x.<br>`:``}
+    ${deficit<0?`⚠️ Ajustar monto a ~<strong>${M(montoMax)}</strong> para DSCR≥${umbTxt()}.<br>`:``}
     📋 Monitoreo ${params.plazo<=36?'semestral':'trimestral'} de DSCR recomendado.`;
 
   document.getElementById('p-cond').innerHTML =
